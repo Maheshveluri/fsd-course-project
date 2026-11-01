@@ -19,10 +19,10 @@ export function getFaculty() {
   return request('/api/faculty')
 }
 
-export function registerStudent({ rollNo, password, email }) {
+export function registerStudent({ rollNo, password, email, academicLevel, academicYear, department }) {
   return request('/api/student/register', {
     method: 'POST',
-    body: JSON.stringify({ rollNo, password, email })
+    body: JSON.stringify({ rollNo, password, email, academicLevel, academicYear, department })
   })
 }
 
@@ -31,6 +31,38 @@ export function loginStudent({ rollNo, password }) {
     method: 'POST',
     body: JSON.stringify({ rollNo, password })
   })
+}
+
+export function getAcademicSettings() {
+  return request('/api/faculty/academic/settings')
+}
+
+export function updateAcademicSettings(settings, token) {
+  return request('/api/faculty/academic/settings', { method: 'PUT', headers: { Authorization: `Bearer ${token}` }, body: JSON.stringify(settings) })
+}
+
+export function promoteStudents(token) {
+  return request('/api/faculty/academic/promote', { method: 'POST', headers: { Authorization: `Bearer ${token}` } })
+}
+
+export function getAdminStudents(token) {
+  return request('/api/faculty/academic/students', { headers: { Authorization: `Bearer ${token}` } })
+}
+
+export function updateStudentPlacement(id, placement, token) {
+  return request(`/api/faculty/academic/students/${id}`, { method: 'PUT', headers: { Authorization: `Bearer ${token}` }, body: JSON.stringify(placement) })
+}
+
+export function getTimetable({ academicYear, semester, department, section, batchStartYear }) {
+  const params = new URLSearchParams({ academicYear: String(academicYear), semester: String(semester) })
+  if (department) params.set('department', department)
+  if (section) params.set('section', section)
+  if (batchStartYear) params.set('batchStartYear', batchStartYear)
+  return request(`/api/faculty/timetable?${params.toString()}`)
+}
+
+export function getTimetableTerms() {
+  return request('/api/faculty/timetable/terms')
 }
 
 export function registerFaculty({ facultyId, password, email }) {
@@ -71,16 +103,18 @@ export function loginAdmin({ username, password }) {
   })
 }
 
-export function createFaculty(faculty) {
+export function createFaculty(faculty, token) {
   return request('/api/faculty', {
     method: 'POST',
+    headers: { Authorization: `Bearer ${token}` },
     body: JSON.stringify(faculty)
   })
 }
 
-export function updateFacultyStatus(id, currentStatus, availabilityDate, availabilityStartTime, availabilityEndTime) {
+export function updateFacultyStatus(id, currentStatus, availabilityDate, availabilityStartTime, availabilityEndTime, token) {
   return request(`/api/faculty/${id}/status`, {
     method: 'PUT',
+    headers: { Authorization: `Bearer ${token}` },
     body: JSON.stringify({ currentStatus, availabilityDate, availabilityStartTime, availabilityEndTime })
   })
 }
@@ -92,16 +126,18 @@ export function clearMyAvailability(token) {
   })
 }
 
-export function updateFacultyLocation(id, currentLocation) {
+export function updateFacultyLocation(id, currentLocation, token) {
   return request(`/api/faculty/${id}/location`, {
     method: 'PUT',
+    headers: { Authorization: `Bearer ${token}` },
     body: JSON.stringify({ currentLocation })
   })
 }
 
-export function updateFacultyReason(id, reason) {
+export function updateFacultyReason(id, reason, token) {
   return request(`/api/faculty/${id}/reason`, {
     method: 'PUT',
+    headers: { Authorization: `Bearer ${token}` },
     body: JSON.stringify({ reason })
   })
 }
@@ -113,21 +149,22 @@ export function updateFacultyTimetable(id, timetable) {
   })
 }
 
-export function importTimetableWorkbook(fileName, fileBase64) {
+export function importTimetableWorkbook(fileName, fileBase64, token) {
   return request('/api/faculty/timetable/import', {
     method: 'POST',
+    headers: { Authorization: `Bearer ${token}` },
     body: JSON.stringify({ fileName, fileBase64 })
   })
 }
 
-export function getTimetableImportHistory() {
-  return request('/api/faculty/timetable/imports')
+export function getTimetableImportHistory(token) {
+  return request('/api/faculty/timetable/imports', { headers: { Authorization: `Bearer ${token}` } })
 }
 
-export function updateMyTimetable(timetable, token) {
+export function updateMyTimetable(timetable, target, token) {
   return request('/api/faculty/me/timetable', {
     method: 'PUT',
     headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
-    body: JSON.stringify({ timetable })
+    body: JSON.stringify({ timetable, ...target })
   })
 }

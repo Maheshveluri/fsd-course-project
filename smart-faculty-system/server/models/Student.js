@@ -32,6 +32,42 @@ const studentSchema = new mongoose.Schema(
       type: Number,
       required: true
     },
+    admissionYear: {
+      type: Number,
+      required: false,
+      default: null
+    },
+    graduationYear: {
+      type: Number,
+      required: false,
+      default: null
+    },
+    currentAcademicYear: {
+      type: Number,
+      min: 1,
+      max: 4,
+      default: 1
+    },
+    currentSemester: {
+      type: Number,
+      min: 1,
+      max: 8,
+      default: 1
+    },
+    section: {
+      type: String,
+      default: '',
+      uppercase: true,
+      trim: true
+    },
+    isArchived: {
+      type: Boolean,
+      default: false
+    },
+    graduatedAt: {
+      type: Date,
+      default: null
+    },
     department: {
       type: String,
       required: true,
@@ -76,7 +112,9 @@ studentSchema.pre('validate', function validateStudent(next) {
   this.rollNo = parsed.rollNo
   this.batch = parsed.batch
   this.year = parsed.year
-  this.department = parsed.department
+  this.admissionYear = this.admissionYear || (parsed.year < 100 ? 2000 + parsed.year : parsed.year)
+  this.graduationYear = this.graduationYear || this.admissionYear + 4
+  this.department = this.department || parsed.department
   this.studentNumber = parsed.studentNumber
 
   next()

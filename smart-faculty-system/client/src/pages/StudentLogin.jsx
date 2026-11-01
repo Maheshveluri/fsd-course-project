@@ -6,6 +6,8 @@ export default function StudentLogin({ onLogin }) {
   const [rollNo, setRollNo] = useState('')
   const [password, setPassword] = useState('')
   const [email, setEmail] = useState('')
+  const [academicLevel, setAcademicLevel] = useState('')
+  const [department, setDepartment] = useState('')
   const [forgot, setForgot] = useState(false)
   const [error, setError] = useState('')
   const [loading, setLoading] = useState(false)
@@ -34,7 +36,7 @@ export default function StudentLogin({ onLogin }) {
 
     try {
       const request = mode === 'register' ? registerStudent : loginStudent
-      const response = await request({ rollNo: cleanedRollNo, password: password.trim(), email })
+      const response = await request({ rollNo: cleanedRollNo, password: password.trim(), email, academicLevel, department })
 
       onLogin({
         studentName: response.rollNo,
@@ -43,6 +45,11 @@ export default function StudentLogin({ onLogin }) {
         batch: response.batch,
         year: response.year,
         department: response.department
+        , admissionYear: response.admissionYear
+        , graduationYear: response.graduationYear
+        , currentAcademicYear: response.currentAcademicYear
+        , currentSemester: response.currentSemester
+        , section: response.section
       })
     } catch (requestError) {
       setError(requestError.message)
@@ -86,6 +93,23 @@ export default function StudentLogin({ onLogin }) {
             Email address
             <input type="email" value={email} onChange={(event) => setEmail(event.target.value)} placeholder="you@example.com" required />
           </label>}
+
+          {!forgot && mode === 'register' && <>
+            <label>
+              Current B.Tech year
+              <select value={academicLevel} onChange={(event) => setAcademicLevel(event.target.value)} required>
+                <option value="">Select current year</option>
+                {[1, 2, 3, 4].map((year) => { const cohortStart = new Date().getFullYear() - (year - 1); return <option key={year} value={year}>Year {year} ({cohortStart}–{cohortStart + 4})</option> })}
+              </select>
+            </label>
+            <label>
+              Branch
+              <select value={department} onChange={(event) => setDepartment(event.target.value)} required>
+                <option value="">Select branch</option>
+                {['CSE', 'CSM', 'CSN', 'CSO', 'EEE', 'ECE', 'ME', 'CE'].map((branch) => <option key={branch} value={branch}>{branch}</option>)}
+              </select>
+            </label>
+          </>}
 
           <label>
             Roll number

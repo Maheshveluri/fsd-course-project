@@ -6,6 +6,7 @@ import { errorHandler, notFound } from './middleware/errorMiddleware.js'
 import facultyRoutes from './routes/facultyRoutes.js'
 import studentRoutes from './routes/studentRoutes.js'
 import { seedFaculty } from './seedFaculty.js'
+import { migrateLegacyTimetables } from './controllers/timetableController.js'
 
 dotenv.config()
 
@@ -22,7 +23,7 @@ app.use(errorHandler)
 
 connectDatabase()
   .then(() => {
-    return seedFaculty()
+    return seedFaculty().then(() => migrateLegacyTimetables())
   })
   .then(() => {
     app.listen(port, () => console.log(`Server running on port ${port}`))

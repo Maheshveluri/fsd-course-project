@@ -1,8 +1,11 @@
 import Admin from '../models/Admin.js'
 import Faculty, { statuses } from '../models/Faculty.js'
 import TimetableImport from '../models/TimetableImport.js'
-import { createFacultyToken } from '../middleware/facultyAuth.js'
+import Timetable from '../models/Timetable.js'
+import AcademicSettings from '../models/AcademicSettings.js'
+import { createFacultyToken, createToken } from '../middleware/facultyAuth.js'
 import { getBranchCode } from '../branchCode.js'
+import { isActiveTerm } from './timetableController.js'
 import XLSX from 'xlsx'
 
 function normalizeFacultyId(facultyId) {
@@ -129,7 +132,8 @@ export async function registerAdmin(request, response) {
     return response.status(201).json({
       _id: admin._id,
       username: admin.username,
-      role: 'admin'
+      role: 'admin',
+      token: createToken('admin', admin._id.toString())
     })
   } catch (error) {
     return handleControllerError(error, response)
@@ -161,7 +165,8 @@ export async function loginAdmin(request, response) {
     return response.json({
       _id: admin._id,
       username: admin.username,
-      role: 'admin'
+      role: 'admin',
+      token: createToken('admin', admin._id.toString())
     })
   } catch (error) {
     return handleControllerError(error, response)
@@ -170,7 +175,7 @@ export async function loginAdmin(request, response) {
 
 export async function getFaculty(request, response) {
   try {
-    const faculty = (await Faculty.find()).sort((first, second) =>
+    const faculty = (await Faculty.find().select('-password -passwordResetToken -passwordResetExpires')).sort((first, second) =>
       first.facultyId.localeCompare(second.facultyId, undefined, { numeric: true, sensitivity: 'base' })
     )
     return response.json(faculty)
@@ -181,7 +186,7 @@ export async function getFaculty(request, response) {
 
 export async function getFacultyById(request, response) {
   try {
-    const faculty = await Faculty.findById(request.params.id)
+    const faculty = await Faculty.findById(request.params.id).select('-password -passwordResetToken -passwordResetExpires')
 
     if (!faculty) {
       return response.status(404).json({ message: 'Faculty member not found' })
@@ -373,6 +378,7 @@ export async function importTimetable(request, response) {
     if (!rows.length) return response.status(400).json({ message: 'The first sheet has no timetable rows.' })
 
     const headerMap = new Map(Object.keys(rows[0]).map((header) => [header.trim().toLowerCase(), header]))
+    const batchHeader = [...headerMap.entries()].find(([normalizedHeader]) => ['batchstartyear', 'cohortyear', 'batchyear'].includes(normalizedHeader.replace(/[\s_-]/g, '')))?.[1]
     const blockHeader = [...headerMap.entries()].find(([normalizedHeader]) =>
       ['block', 'teachingblock'].includes(normalizedHeader.replace(/[\s_-]/g, ''))
     )?.[1]
@@ -399,6 +405,7 @@ export async function importTimetable(request, response) {
         sharedFaculty: value('sharedFaculty'),
         room: value('room')
       }
+      entry.batchStartYear = batchHeader ? Number(row[batchHeader]) || null : null
       const missingValues = ['facultyId', 'day', 'slot', 'subject', 'semester', 'section']
         .filter((field) => !entry[field])
 
@@ -459,6 +466,17 @@ export async function importTimetable(request, response) {
     })
 
     await Faculty.bulkWrite(operations)
+    const academicSettings = await AcademicSettings.findOne({ key: 'default' })
+    const importedRows = sortedRows.map((entry) => {
+      const semesterNumber = { I: 1, II: 2, III: 3, IV: 4, V: 5, VI: 6, VII: 7, VIII: 8 }[entry.semester] || Number(entry.semester)
+      const faculty = facultyById.get(entry.facultyId)
+      const activeTerm = academicSettings?.activeTerms?.find((term) => term.academicYear === Math.ceil(semesterNumber / 2) && term.semester === semesterNumber)
+      return { ...entry, semester: semesterNumber, academicYear: Math.ceil(semesterNumber / 2), batchStartYear: entry.batchStartYear || activeTerm?.batchStartYear || null, department: String(faculty.teachingDepartment || faculty.department).toUpperCase(), facultyName: faculty.name }
+    })
+    const importedFacultyIds = [...entriesByFaculty.keys()]
+    const importedSemesterNumbers = [...importedSemesters].map((value) => ({ I: 1, II: 2, III: 3, IV: 4, V: 5, VI: 6, VII: 7, VIII: 8 }[value] || Number(value))).filter(Boolean)
+    await Timetable.deleteMany({ facultyId: { $in: importedFacultyIds }, semester: { $in: importedSemesterNumbers } })
+    await Timetable.insertMany(importedRows.map(({ facultyId, facultyName, academicYear, semester, batchStartYear, department, day, slot, subject, section, block, sharedFaculty, room }) => ({ facultyId, facultyName, academicYear, semester, batchStartYear, department, day, slot, subject, section, block, sharedFaculty, room })))
     const savedImport = await TimetableImport.create({
       fileName: sortedFileName,
       fileData: sortedFileData,
@@ -510,19 +528,40 @@ export async function downloadTimetableImport(request, response) {
 }
 
 export async function updateMyTimetable(request, response) {
-  const { timetable } = request.body || {}
+  const { timetable, academicYear, semester, section, batchStartYear } = request.body || {}
   if (!Array.isArray(timetable)) {
     return response.status(400).json({ message: 'Timetable must be an array.' })
   }
 
   try {
+    const existingFaculty = await Faculty.findOne({ facultyId: request.auth.facultyId })
+    if (!existingFaculty) return response.status(404).json({ message: 'Faculty profile not found.' })
+    const settings = await AcademicSettings.findOne({ key: 'default' })
+    const entries = normalizeTimetableEntries(timetable)
+    const currentYear = Number(academicYear || settings?.activeAcademicYear || 1)
+    const currentSemester = Number(semester || settings?.activeSemester || 1)
+    const currentBatchStartYear = Number(batchStartYear || '') || null
+    const currentSection = String(section || entries[0]?.section || '').trim().toUpperCase()
+    if (!currentSection) return response.status(400).json({ message: 'Select a section before saving the timetable.' })
+    if (!isActiveTerm(settings, currentYear, currentSemester, currentBatchStartYear)) return response.status(400).json({ message: `Year ${currentYear}, Semester ${currentSemester}, cohort ${currentBatchStartYear || 'unassigned'} is not currently active.` })
+    const entrySemesters = entries.map((entry) => ({ I: 1, II: 2, III: 3, IV: 4, V: 5, VI: 6, VII: 7, VIII: 8 }[String(entry.semester).toUpperCase()] || Number(entry.semester)))
+    if (entrySemesters.some((entrySemester, index) => entrySemester !== currentSemester || String(entries[index].section).toUpperCase() !== currentSection)) {
+      return response.status(400).json({ message: `Faculty timetable updates are limited to Year ${currentYear}, Semester ${currentSemester}, Section ${currentSection}.` })
+    }
+    const preservedEntries = existingFaculty.timetable.filter((entry) => {
+      const entrySemester = { I: 1, II: 2, III: 3, IV: 4, V: 5, VI: 6, VII: 7, VIII: 8 }[String(entry.semester).toUpperCase()] || Number(entry.semester)
+      return !(entrySemester === currentSemester && String(entry.section).toUpperCase() === currentSection)
+    })
     const faculty = await Faculty.findOneAndUpdate(
       { facultyId: request.auth.facultyId },
-      { $set: { timetable: normalizeTimetableEntries(timetable).sort(compareTimetableEntries) } },
+      { $set: { timetable: [...preservedEntries, ...entries].sort(compareTimetableEntries) } },
       { new: true, runValidators: true }
     ).select('-password')
-
-    if (!faculty) return response.status(404).json({ message: 'Faculty profile not found.' })
+    await Timetable.deleteMany({ facultyId: request.auth.facultyId, academicYear: currentYear, semester: currentSemester, section: currentSection })
+    const currentEntries = entries
+    if (currentEntries.length) {
+      await Timetable.insertMany(currentEntries.map((entry) => ({ facultyId: faculty.facultyId, facultyName: faculty.name, academicYear: currentYear, semester: currentSemester, batchStartYear: currentBatchStartYear, department: String(faculty.teachingDepartment || faculty.department).toUpperCase(), day: entry.day, slot: entry.slot, subject: entry.subject, section: entry.section, block: entry.block, sharedFaculty: entry.sharedFaculty, room: entry.room })))
+    }
     return response.json(faculty)
   } catch (error) {
     return handleControllerError(error, response)
