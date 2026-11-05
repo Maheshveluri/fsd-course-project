@@ -1,5 +1,5 @@
 import { useEffect, useState } from 'react'
-import { getAcademicSettings, getAdminStudents, promoteStudents, updateAcademicSettings, updateStudentPlacement } from '../services/facultyApi.js'
+import { downloadTimetableExport, getAcademicSettings, getAdminStudents, promoteStudents, undoLastPromotion, updateAcademicSettings, updateStudentPlacement } from '../services/facultyApi.js'
 
 export default function AcademicAdminPanel({ adminUser }) {
   const [settings, setSettings] = useState(null)
@@ -7,6 +7,12 @@ export default function AcademicAdminPanel({ adminUser }) {
   const [message, setMessage] = useState('')
   const [error, setError] = useState('')
   const [saving, setSaving] = useState(false)
+
+  function sessionForSemester(semester) {
+    const academicYear = Math.ceil(Number(semester) / 2)
+    const startYear = new Date().getFullYear() - academicYear + 1
+    return `${startYear}-${startYear + 4}`
+  }
 
   async function load() {
     try {
@@ -20,15 +26,14 @@ export default function AcademicAdminPanel({ adminUser }) {
 
   useEffect(() => { load() }, [adminUser.token])
 
-  async function saveSettings(event) {
-    event.preventDefault()
+  async function saveFirstYearSections() {
     setSaving(true)
     setMessage('')
     setError('')
     try {
       const updated = await updateAcademicSettings(settings, adminUser.token)
       setSettings(updated)
-      setMessage('Active academic semester saved.')
+      setMessage('CSE first-year sections saved.')
     } catch (requestError) {
       setError(requestError.message)
     } finally {
@@ -37,12 +42,19 @@ export default function AcademicAdminPanel({ adminUser }) {
   }
 
   async function handlePromotion() {
-    if (!window.confirm(`Promote students from Year ${settings.activeAcademicYear}, Semester ${settings.activeSemester}?`)) return
+    const hasGraduatingCohort = (settings.activeTerms || []).some((term) => Number(term.semester) === 8)
+    let firstYearSections = settings.firstYearSections?.find((item) => item.department === 'CSE')?.sections || []
+    if (hasGraduatingCohort) {
+      const sectionInput = window.prompt('Semester 8 is graduating. Enter the new first-year CSE sections, separated by commas:', firstYearSections.join(', '))
+      if (sectionInput === null) return
+      firstYearSections = sectionInput.split(',').map((section) => section.trim().toUpperCase()).filter(Boolean)
+    }
+    if (!window.confirm('Promote all currently active cohorts together?')) return
     setSaving(true)
     setMessage('')
     setError('')
     try {
-      const result = await promoteStudents(adminUser.token)
+      const result = await promoteStudents({ firstYearSections }, adminUser.token)
       setSettings(result.settings)
       await load()
       setMessage(result.message)
@@ -50,6 +62,31 @@ export default function AcademicAdminPanel({ adminUser }) {
       setError(requestError.message)
     } finally {
       setSaving(false)
+    }
+  }
+
+  async function handleUndoPromotion() {
+    if (!window.confirm('Undo the most recent promotion and restore the previous student placements?')) return
+    setSaving(true)
+    setMessage('')
+    setError('')
+    try {
+      const result = await undoLastPromotion(adminUser.token)
+      setSettings(result.settings)
+      await load()
+      setMessage(result.message)
+    } catch (requestError) {
+      setError(requestError.message)
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  async function handleTimetableDownload() {
+    try {
+      await downloadTimetableExport(adminUser.token)
+    } catch (requestError) {
+      setError(requestError.message)
     }
   }
 
@@ -68,18 +105,44 @@ export default function AcademicAdminPanel({ adminUser }) {
 
   return <section className="create-faculty-form academic-admin-panel">
     <p className="eyebrow">Academic administration</p>
-    <h3>Semester and cohort controls</h3>
-    <p className="section-description">Students default to the active semester for their year. Every year supports both semesters: Year 1 (1/2), Year 2 (3/4), Year 3 (5/6), and Year 4 (7/8). Timetables from other semesters remain available as historical records.</p>
-    <form onSubmit={saveSettings}>
+    <h3>Promotion controls</h3>
+    <p className="section-description">One promotion advances every active cohort together: Year 1, Year 2, Year 3, and Year 4. Timetables from other semesters remain available as historical records.</p>
+    <form onSubmit={(event) => event.preventDefault()} style={{ display: 'none' }}>
       <div className="form-row">
-        <label>Active academic year<select value={settings.activeAcademicYear} onChange={(event) => setSettings({ ...settings, activeAcademicYear: Number(event.target.value) })}>{[1, 2, 3, 4].map((year) => <option key={year} value={year}>Year {year}</option>)}</select></label>
-        <label>Active semester<select value={settings.activeSemester} onChange={(event) => setSettings({ ...settings, activeSemester: Number(event.target.value) })}>{[1, 2, 3, 4, 5, 6, 7, 8].map((semester) => <option key={semester} value={semester}>Semester {semester}</option>)}</select></label>
-        <label>Academic session<input value={settings.academicSession || ''} onChange={(event) => setSettings({ ...settings, academicSession: event.target.value })} placeholder="2026-27" /></label>
+        <label>Semester to manage<select value={settings.activeSemester} onChange={(event) => { const semester = Number(event.target.value); setSettings({ ...settings, activeAcademicYear: Math.ceil(semester / 2), activeSemester: semester, academicSession: sessionForSemester(semester) }) }}>{[1, 2, 3, 4, 5, 6, 7, 8].map((semester) => <option key={semester} value={semester}>Semester {semester} · Year {Math.ceil(semester / 2)}</option>)}</select></label>
+        <label>Academic session<input value={sessionForSemester(settings.activeSemester)} readOnly /></label>
       </div>
-      <h4>Active semester for each B.Tech year</h4>
-      <div className="form-row">{(settings.activeTerms || []).map((term, index) => <label key={term.academicYear}>Year {term.academicYear} semester<select value={term.semester} onChange={(event) => setSettings({ ...settings, activeTerms: settings.activeTerms.map((current, currentIndex) => currentIndex === index ? { ...current, semester: Number(event.target.value) } : current) })}>{[1, 2, 3, 4, 5, 6, 7, 8].map((semester) => <option key={semester} value={semester}>Semester {semester}</option>)}</select><input type="number" min="2000" max="2100" value={term.batchStartYear || ''} onChange={(event) => setSettings({ ...settings, activeTerms: settings.activeTerms.map((current, currentIndex) => currentIndex === index ? { ...current, batchStartYear: Number(event.target.value) || null } : current) })} placeholder="Cohort start year" /></label>)}</div>
-      <div className="form-footer"><button type="submit" disabled={saving}>Save active semester</button><button type="button" className="secondary-action" disabled={saving} onClick={handlePromotion}>Promote current cohort</button></div>
+    <div className="form-footer"><button type="submit" disabled={saving}>Save active semester</button><button type="button" className="secondary-action" disabled={saving} onClick={handlePromotion}>Promote all active cohorts</button><button type="button" className="secondary-action" disabled={saving} onClick={handleUndoPromotion}>Undo last promotion</button></div>
     </form>
+    <div className="form-footer"><button type="button" className="secondary-action" disabled={saving} onClick={handlePromotion}>Promote all active cohorts</button><button type="button" className="secondary-action" disabled={saving} onClick={handleUndoPromotion}>Undo last promotion</button></div>
+    <h4>New first-year CSE section configuration</h4>
+    <p className="section-description">Enter comma-separated CSE sections. Example: <code>1CSE1, 1CSE2, 1CSE3</code>. These choices are shown during first-year student registration.</p>
+    <div className="form-row">
+      <label>CSE sections
+        <input
+          value={settings.firstYearSections?.find((item) => item.department === 'CSE')?.sections?.join(', ') || ''}
+          placeholder="1CSE1, 1CSE2, 1CSE3"
+          onChange={(event) => setSettings({
+            ...settings,
+            firstYearSections: [
+              ...(settings.firstYearSections || []).filter((item) => item.department !== 'CSE'),
+              {
+                department: 'CSE',
+                sections: event.target.value.split(',').map((section) => section.trim().toUpperCase()).filter(Boolean),
+              },
+            ],
+          })}
+        />
+      </label>
+    </div>
+    <div className="form-footer">
+      <button type="button" disabled={saving} onClick={saveFirstYearSections}>
+        {saving ? 'Saving...' : 'Save CSE sections'}
+      </button>
+      <button type="button" className="secondary-action" onClick={handleTimetableDownload}>
+        Download timetable history Excel
+      </button>
+    </div>
     {message && <p className="success-message">{message}</p>}
     {error && <p className="message message--error">{error}</p>}
     <h4>Student academic placements</h4>

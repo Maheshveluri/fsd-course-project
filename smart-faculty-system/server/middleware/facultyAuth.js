@@ -7,7 +7,7 @@ function getSecret() {
 export function createToken(role, subject) {
   const payload = Buffer.from(JSON.stringify({
     role,
-    ...(role === 'faculty' ? { facultyId: subject } : { adminId: subject }),
+    ...(role === 'faculty' ? { facultyId: subject } : role === 'admin' ? { adminId: subject } : { rollNo: subject }),
     expiresAt: Date.now() + 8 * 60 * 60 * 1000
   })).toString('base64url')
   const signature = createHmac('sha256', getSecret()).update(payload).digest('base64url')
@@ -56,6 +56,13 @@ export function requireFaculty(request, response, next) {
 export function requireAdmin(request, response, next) {
   const session = readToken(request, 'admin')
   if (!session?.adminId) return response.status(401).json({ message: 'Admin login is required or has expired.' })
+  request.auth = session
+  return next()
+}
+
+export function requireStudent(request, response, next) {
+  const session = readToken(request, 'student')
+  if (!session?.rollNo) return response.status(401).json({ message: 'Student login is required or has expired.' })
   request.auth = session
   return next()
 }

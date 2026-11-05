@@ -1,17 +1,9 @@
 import { useEffect, useMemo, useState } from 'react'
-import { getTimetable } from '../services/facultyApi.js'
+import { getStudentProfile, getTimetable } from '../services/facultyApi.js'
 
-const classTimeOptions = [
-  '09:30 - 10:30',
-  '10:30 - 11:30',
-  '11:30 - 12:30',
-  '12:30 - 01:30',
-  '01:30 - 02:30',
-  '02:30 - 03:30',
-  '03:30 - 04:30'
-]
 const hours = Array.from({ length: 24 }, (_, index) => index + 1)
 const minutes = Array.from({ length: 60 }, (_, index) => index + 1)
+const semesterNumbers = { I: 1, II: 2, III: 3, IV: 4, V: 5, VI: 6, VII: 7, VIII: 8 }
 
 function getToday() {
   return new Date().toISOString().split('T')[0]
@@ -20,6 +12,16 @@ function getToday() {
 function getCurrentTime() {
   const now = new Date()
   return `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`
+}
+
+function sectionForSemester(section, semester) {
+  const match = String(section || '').trim().toUpperCase().match(/^\d+([A-Z]+)(\d+)$/)
+  return match ? `${semester}${match[1]}${match[2]}` : String(section || '').trim().toUpperCase()
+}
+
+function getSemesterNumber(value) {
+  const text = String(value || '').trim().toUpperCase()
+  return Number(text) || semesterNumbers[text] || 0
 }
 
 function getSlotStartMinutes(slot) {
@@ -36,6 +38,11 @@ function getSlotEndMinutes(slot) {
   const normalizedHours = hours >= 1 && hours <= 4 ? hours + 12 : hours
 
   return normalizedHours * 60 + minutes
+}
+
+function getSlotWidth(slot) {
+  const duration = Math.max(30, getSlotEndMinutes(slot) - getSlotStartMinutes(slot))
+  return `${Math.max(110, duration * 2)}px`
 }
 
 function getClockMinutes(time) {
@@ -90,7 +97,7 @@ function TimePicker({ value, onChange }) {
   )
 }
 
-export default function StudentFacultySearch({ faculty, loading, error, student }) {
+export default function StudentFacultySearch({ faculty, loading, error, student, onStudentUpdated }) {
   const [filterKind, setFilterKind] = useState('teaching')
   const [selectedFilter, setSelectedFilter] = useState('CSE')
   const [selectedDate, setSelectedDate] = useState(getToday)
@@ -101,16 +108,35 @@ export default function StudentFacultySearch({ faculty, loading, error, student 
   const [selectedProfileId, setSelectedProfileId] = useState('')
   const [profileSearch, setProfileSearch] = useState('')
   const [availabilityFilter, setAvailabilityFilter] = useState('all')
-  const [selectedAcademicYear, setSelectedAcademicYear] = useState(student.currentAcademicYear || 1)
   const [selectedSemesterNumber, setSelectedSemesterNumber] = useState(student.currentSemester || 1)
   const [selectedTimetableEntries, setSelectedTimetableEntries] = useState([])
   const [timetableLoading, setTimetableLoading] = useState(false)
   const [timetableError, setTimetableError] = useState('')
+  const selectedSection = sectionForSemester(student.section, selectedSemesterNumber)
+
+  useEffect(() => {
+    if (!student.token) return undefined
+    let cancelled = false
+    async function refreshStudentProfile() {
+      try {
+        const profile = await getStudentProfile(student.token)
+        if (!cancelled && (profile.currentAcademicYear !== student.currentAcademicYear || profile.currentSemester !== student.currentSemester || profile.section !== student.section)) {
+          onStudentUpdated(profile)
+          setSelectedSemesterNumber(profile.currentSemester)
+          setSelectedClass('')
+        }
+      } catch {
+        // Keep the current screen usable if a background refresh fails.
+      }
+    }
+    const refreshTimer = setInterval(refreshStudentProfile, 10000)
+    return () => { cancelled = true; clearInterval(refreshTimer) }
+  }, [onStudentUpdated, student.currentAcademicYear, student.currentSemester, student.section, student.token])
 
   useEffect(() => {
     let cancelled = false
-    const currentStudentSemester = Number(student.currentSemester || student.currentAcademicYear * 2 - 1 || 1)
-    const requestedTermIsFuture = selectedSemesterNumber > currentStudentSemester || selectedAcademicYear > Number(student.currentAcademicYear || 1)
+    const currentStudentSemester = Number(student.currentSemester || 1)
+    const requestedTermIsFuture = selectedSemesterNumber > currentStudentSemester
     if (requestedTermIsFuture) {
       setSelectedTimetableEntries([])
       setTimetableError(`You are currently in Year ${student.currentAcademicYear}, Semester ${student.currentSemester}. Future semester timetables are not available yet.`)
@@ -119,10 +145,9 @@ export default function StudentFacultySearch({ faculty, loading, error, student 
     }
     setTimetableLoading(true)
     getTimetable({
-      academicYear: selectedAcademicYear,
+      academicYear: Math.ceil(selectedSemesterNumber / 2),
       semester: selectedSemesterNumber,
       department: student.department,
-      section: student.section,
       batchStartYear: student.admissionYear
     })
       .then((result) => {
@@ -136,7 +161,7 @@ export default function StudentFacultySearch({ faculty, loading, error, student 
       })
       .finally(() => { if (!cancelled) setTimetableLoading(false) })
     return () => { cancelled = true }
-  }, [selectedAcademicYear, selectedSemesterNumber, student.currentAcademicYear, student.currentSemester, student.department, student.section])
+  }, [selectedSection, selectedSemesterNumber, student.currentSemester, student.department, student.section])
 
   useEffect(() => {
     if (timeWasSelectedManually || selectedDate !== getToday()) return undefined
@@ -176,19 +201,9 @@ export default function StudentFacultySearch({ faculty, loading, error, student 
     return String(profile.teachingDepartment || profile.department || '').trim().toUpperCase() === selectedFilter
   }), [faculty, filterKind, selectedFilter])
 
-  const classOptions = useMemo(() => {
-    if (selectedTimetableEntries.length) {
-      return Array.from(new Set(selectedTimetableEntries.map((slot) => `${slot.semester}|${slot.section}`)))
-        .sort((first, second) => first.localeCompare(second, undefined, { numeric: true }))
-    }
-    const classes = new Set()
-    faculty.forEach((member) => member.timetable?.forEach((slot) => {
-      if (slot.semester && slot.section) classes.add(`${slot.semester}|${slot.section}`)
-    }))
-    return Array.from(classes).sort((first, second) => first.localeCompare(second, undefined, { numeric: true }))
-  }, [faculty, selectedTimetableEntries])
-
-  const activeClass = (classOptions.includes(selectedClass) && selectedClass) || classOptions[0] || ''
+  const ownClass = `${selectedSemesterNumber}|${selectedSection}`
+  const classOptions = selectedSection ? [ownClass] : []
+  const activeClass = (classOptions.includes(selectedClass) && selectedClass) || (classOptions.includes(ownClass) ? ownClass : classOptions[0] || '')
   const [activeSemester, activeSection] = activeClass.split('|')
 
   const scheduledFaculty = useMemo(() => {
@@ -217,15 +232,17 @@ export default function StudentFacultySearch({ faculty, loading, error, student 
       : 0
     const manualStatusApplies = profile.availabilityDate === selectedDate && manualStart <= selectedMinute && manualEnd > selectedMinute
 
-    if (manualStatusApplies) {
-      return { ...profile, status: profile.currentStatus, source: 'Faculty update', slot: null }
-    }
-
     const slot = selectedTimetableEntries.find((entry) => entry.facultyId === profile.facultyId && `${entry.semester}|${entry.section}` === activeClass && entry.day === selectedDay && getSlotStartMinutes(entry.slot) <= selectedMinute && getSlotEndMinutes(entry.slot) > selectedMinute) || profile.timetable?.find((entry) =>
       entry.day === selectedDay &&
       getSlotStartMinutes(entry.slot) <= selectedMinute &&
       getSlotEndMinutes(entry.slot) > selectedMinute
     )
+
+    // A faculty update is visible for the selected faculty even without a class.
+    // If a class is active, the update takes precedence over that class status.
+    if (manualStatusApplies) {
+      return { ...profile, status: profile.currentStatus, source: 'Faculty update', slot }
+    }
 
     return slot
       ? { ...profile, status: 'In Class', source: 'Scheduled class', slot }
@@ -238,6 +255,10 @@ export default function StudentFacultySearch({ faculty, loading, error, student 
       (availabilityFilter === 'available' ? profile.status === 'Available' : profile.status !== 'Available')) &&
     `${profile.name} ${profile.facultyId} ${getOriginalBranchCode(profile)} ${profile.currentDepartment} ${profile.teachingDepartment} ${profile.department} ${profile.designation}`.toLowerCase().includes(profileSearch.trim().toLowerCase())
   )
+  const filteredScheduledFaculty = scheduledFaculty.filter((member) => {
+    const profile = facultyStatusProfiles.find((item) => item._id === member._id)
+    return availabilityFilter === 'all' || (availabilityFilter === 'available' ? profile?.status === 'Available' : profile?.status !== 'Available')
+  })
   const selectedProfile = visibleFacultyProfiles.find((profile) => profile._id === selectedProfileId) || visibleFacultyProfiles[0] || null
 
   const classDays = activeClass.startsWith('III|3CSE') || activeClass.startsWith('V|5CSE')
@@ -280,15 +301,23 @@ export default function StudentFacultySearch({ faculty, loading, error, student 
       facultyName: entry.facultyNames.join(' / ')
     })).reduce((currentEntries, entry) => {
       const previousEntry = currentEntries.at(-1)
-      const sameLab = entry.subject.toLowerCase().includes('lab') && previousEntry &&
+      const sameContinuousClass = previousEntry &&
         previousEntry.subject === entry.subject &&
+        previousEntry.subjectCode === entry.subjectCode &&
         previousEntry.facultyId === entry.facultyId &&
         previousEntry.section === entry.section &&
         previousEntry.day === entry.day &&
-        getSlotEndMinutes(previousEntry.slot) === getSlotStartMinutes(entry.slot)
+        previousEntry.block === entry.block &&
+        previousEntry.room === entry.room &&
+        getSlotStartMinutes(entry.slot) <= getSlotEndMinutes(previousEntry.slot)
 
-      if (sameLab) {
-        previousEntry.slot = `${previousEntry.slot.split(' - ')[0]} - ${entry.slot.split(' - ')[1]}`
+      if (sameContinuousClass) {
+        const previousEnd = getSlotEndMinutes(previousEntry.slot)
+        const currentEnd = getSlotEndMinutes(entry.slot)
+        const endMinutes = Math.max(previousEnd, currentEnd)
+        const endHour = String(Math.floor(endMinutes / 60) % 24).padStart(2, '0')
+        const endMinute = String(endMinutes % 60).padStart(2, '0')
+        previousEntry.slot = `${previousEntry.slot.split(' - ')[0]} - ${endHour}:${endMinute}`
         return currentEntries
       }
 
@@ -298,7 +327,8 @@ export default function StudentFacultySearch({ faculty, loading, error, student 
     return mergedEntries
   }, [activeClass, faculty, selectedTimetableEntries])
 
-  const classTimes = classTimeOptions
+  const classTimes = useMemo(() => [...new Set(classSchedule.map((slot) => slot.slot).filter(Boolean))]
+    .sort((first, second) => getSlotStartMinutes(first) - getSlotStartMinutes(second) || getSlotEndMinutes(first) - getSlotEndMinutes(second)), [classSchedule])
 
   return (
     <section className="page-section student-layout">
@@ -321,7 +351,9 @@ export default function StudentFacultySearch({ faculty, loading, error, student 
             <p className="eyebrow">New view</p>
             <h3>Class-wise timetable</h3>
             <p className="section-description">
-              {{
+              Semester {activeSemester || selectedSemesterNumber} | {activeSection || 'Section not assigned'} | Your class timetable
+              {false && (
+              ({
                 'III|3CSE1': 'Academic Year 2026–27 | III Semester | 3CSE1 | Classroom B-V-202 | Class Teacher: Smt. G. Ashmitha (GA)',
                 'III|3CSE2': 'Academic Year 2026–27 | III Semester | 3CSE2 | Classroom B-V-204 | Class Teacher: Smt. M. Preethi (MP)',
                 'III|3CSE3': 'Academic Year 2026–27 | III Semester | 3CSE3 | Classroom B-V-302 | Class Teacher: Smt. R. Radhika (RK)',
@@ -333,41 +365,36 @@ export default function StudentFacultySearch({ faculty, loading, error, student 
                 'V|5CSE3': 'Academic Year 2026–27 | V Semester | 5CSE3 | Classroom B-IV-127 | Class Teacher: Dr. Md. Sharfuddin Waseem (W)',
                 'V|5CSE4': 'Academic Year 2026–27 | V Semester | 5CSE4 | Classroom B-IV-215 | Class Teacher: Dr. N. Gayatri (NG)',
                 'V|5CSE5': 'Academic Year 2026–27 | V Semester | 5CSE5 | Classroom B-IV-214 | Class Teacher: Smt. V. Gouthami (VG)'
-              }[activeClass] || 'See every subject and faculty assigned to one class.'}
+              }[activeClass] || 'See every subject and faculty assigned to one class.'))}
             </p>
           </div>
           <div className="form-row academic-selection">
             <label className="search-box">
-              <span>Academic year</span>
-              <select value={selectedAcademicYear} onChange={(event) => { const year = Number(event.target.value); setSelectedAcademicYear(year); setSelectedSemesterNumber(year * 2 - 1) }}>
-                {[1, 2, 3, 4].map((year) => <option key={year} value={year} disabled={year > Number(student.currentAcademicYear || 1)}>Year {year}</option>)}
-              </select>
-            </label>
-            <label className="search-box">
               <span>Semester</span>
-              <select value={selectedSemesterNumber} onChange={(event) => setSelectedSemesterNumber(Number(event.target.value))}>
-                {[selectedAcademicYear * 2 - 1, selectedAcademicYear * 2].map((semester) => <option key={semester} value={semester} disabled={selectedAcademicYear > Number(student.currentAcademicYear || 1) || semester > Number(student.currentSemester || 1)}>Semester {semester}{semester === Number(student.currentSemester) && selectedAcademicYear === Number(student.currentAcademicYear) ? ' (Current)' : ''}</option>)}
+              <select value={selectedSemesterNumber} onChange={(event) => { const semester = Number(event.target.value); setSelectedSemesterNumber(semester); setSelectedClass(`${semester}|${sectionForSemester(student.section, semester)}`) }}>
+                {Array.from({ length: Number(student.currentSemester || 1) }, (_, index) => index + 1).map((semester) => <option key={semester} value={semester}>Semester {semester}{semester === Number(student.currentSemester) ? ' (Current)' : ''}</option>)}
               </select>
             </label>
           </div>
           {timetableError?.includes('Future semester') && <p className="message message--error">{timetableError}</p>}
           <label className="search-box class-selector">
             <span>Select section</span>
-            <select value={activeClass} onChange={(event) => setSelectedClass(event.target.value)}>
+            <select value={activeClass} onChange={(event) => { const value = event.target.value; setSelectedClass(value); const semester = Number(value.split('|')[0]); if (semester) setSelectedSemesterNumber(semester) }}>
               {classOptions.map((className) => {
                 const [semester, section] = className.split('|')
-                return <option key={className} value={className}>Semester {semester} - {section}</option>
+                return <option key={className} value={className}>Semester {semester} - {section} · Batch {student.admissionYear}-{student.graduationYear}</option>
               })}
             </select>
           </label>
         </div>
+        {!student.section && <p className="message message--error">Your section has not been assigned yet. You can still browse available cohort sections.</p>}
         {timetableLoading ? <p className="message">Loading timetable...</p> : timetableError ? <p className="message message--error">{timetableError}</p> : classSchedule.length > 0 ? (
           <div className="class-timetable-scroll">
             <table className="class-timetable-table">
               <thead>
                 <tr>
                   <th>Day</th>
-                  {classTimes.map((time) => <th key={time}>{time}</th>)}
+                  {classTimes.map((time) => <th key={time} style={{ width: getSlotWidth(time), minWidth: getSlotWidth(time) }}>{time}</th>)}
                 </tr>
               </thead>
               <tbody>
@@ -375,38 +402,14 @@ export default function StudentFacultySearch({ faculty, loading, error, student 
                   <tr key={day}>
                     <th>{day}</th>
                     {classTimes.map((time) => {
-                      const currentStart = getSlotStartMinutes(time)
-                      if (time === '01:30 - 02:30') {
-                        return <td className="lunch-break-cell" key={`${time}-${day}`}>Lunch Break</td>
-                      }
-
-                      const dayEntries = classSchedule.filter((slot) => slot.day === day)
-                      const coveredByPreviousClass = dayEntries.some((slot) => {
-                        const slotStart = getSlotStartMinutes(slot.slot)
-                        return slotStart < currentStart && getSlotEndMinutes(slot.slot) > currentStart
-                      })
-                      if (coveredByPreviousClass) return null
-
-                      const entries = dayEntries.filter((slot) => getSlotStartMinutes(slot.slot) === currentStart)
-                      const longestDuration = Math.max(1, ...entries.map((slot) => Math.ceil((getSlotEndMinutes(slot.slot) - currentStart) / 60)))
-                      const cellEnd = currentStart + longestDuration * 60
-                      const visibleEntries = dayEntries.filter((slot) => {
-                        const slotStart = getSlotStartMinutes(slot.slot)
-                        const fallsInsideCell = slotStart >= currentStart && slotStart < cellEnd
-                        const hiddenAtCellBoundary = slotStart === cellEnd && dayEntries.some((otherSlot) =>
-                          otherSlot !== slot &&
-                          getSlotStartMinutes(otherSlot.slot) < slotStart &&
-                          getSlotEndMinutes(otherSlot.slot) > slotStart
-                        )
-                        return fallsInsideCell || hiddenAtCellBoundary
-                      })
+                      const entries = classSchedule.filter((slot) => slot.day === day && slot.slot === time)
                       return (
-                        <td key={`${time}-${day}`} colSpan={entries.length > 0 ? longestDuration : 1}>
-                          {visibleEntries.map((slot, index) => (
+                        <td key={`${time}-${day}`} style={{ width: getSlotWidth(time), minWidth: getSlotWidth(time) }}>
+                          {entries.map((slot, index) => (
                             <div className="class-timetable-cell" key={`${slot.facultyId}-${index}`}>
-                              <strong>{slot.subject}</strong>
+                              <strong>{slot.subject}{slot.subjectCode ? ` (${slot.subjectCode})` : ''}</strong>
                               <span>{slot.facultyName}</span>
-                              {getSlotStartMinutes(slot.slot) !== currentStart && <small>{slot.slot}</small>}
+                              <small>{slot.slot}</small>
                               <small>Section: {slot.section} | Teaching block: {slot.block || 'Not specified'}{slot.room ? ` | Room: ${slot.room}` : ''}</small>
                             </div>
                           ))}
@@ -432,6 +435,14 @@ export default function StudentFacultySearch({ faculty, loading, error, student 
           <span>Select time</span>
           <TimePicker value={selectedTime} onChange={(time) => { setSelectedTime(time); setTimeWasSelectedManually(true) }} />
         </label>
+        <label className="search-box">
+          <span>Filter by availability</span>
+          <select value={availabilityFilter} onChange={(event) => setAvailabilityFilter(event.target.value)}>
+            <option value="all">All faculty</option>
+            <option value="busy">Busy</option>
+            <option value="available">Free (Available)</option>
+          </select>
+        </label>
         <p className="schedule-selection">{selectedDay}, {selectedTime}</p>
       </div>
 
@@ -449,13 +460,13 @@ export default function StudentFacultySearch({ faculty, loading, error, student 
 
       {!loading && !error && statusLookupMode === 'class' && (
         <>
-          {scheduledFaculty.length === 0 && (
+          {filteredScheduledFaculty.length === 0 && (
             <p className="message">No faculty from {activeSection} is scheduled for {selectedDay} at {selectedTime}.</p>
           )}
-          {scheduledFaculty.length > 0 && (
+          {filteredScheduledFaculty.length > 0 && (
             <section className="faculty-status-list" aria-label="Faculty current status for selected class">
               <h3>Current status · {activeSection}</h3>
-              {scheduledFaculty.map((member) => {
+              {filteredScheduledFaculty.map((member) => {
                 const statusProfile = facultyStatusProfiles.find((profile) => profile._id === member._id)
                 const classSlot = selectedTimetableEntries.find((slot) => slot.facultyId === member.facultyId && `${slot.semester}|${slot.section}` === activeClass && slot.day === selectedDay && getSlotStartMinutes(slot.slot) <= getClockMinutes(selectedTime) && getSlotEndMinutes(slot.slot) > getClockMinutes(selectedTime)) || member.timetable?.find((slot) =>
                   slot.day === selectedDay &&
@@ -498,14 +509,6 @@ export default function StudentFacultySearch({ faculty, loading, error, student 
                 {filterOptions.map((option) => <option key={option.value} value={option.value}>{option.label}</option>)}
               </select>
             </label>
-            <label className="search-box">
-              <span>Filter by availability</span>
-              <select value={availabilityFilter} onChange={(event) => setAvailabilityFilter(event.target.value)}>
-                <option value="all">All faculty</option>
-                <option value="busy">Busy</option>
-                <option value="available">Free (Available)</option>
-              </select>
-            </label>
             <label className="search-box faculty-directory-search">
               <span>Find faculty profile</span>
               <input value={profileSearch} onChange={(event) => setProfileSearch(event.target.value)} placeholder="Search name, ID, or department" />
@@ -543,11 +546,11 @@ export default function StudentFacultySearch({ faculty, loading, error, student 
                 </strong>
               </div>
               {selectedProfile.source === 'Faculty update'
-                ? <p className="faculty-meta">Faculty update active until {selectedProfile.availabilityEndTime}</p>
+                ? <p className="faculty-meta">Temporary faculty update active until {selectedProfile.availabilityEndTime}. {selectedProfile.reason?.trim() || 'The normal timetable will resume automatically after this time.'}</p>
                 : <p className="faculty-meta">{selectedProfile.source}</p>}
               {selectedProfile.slot && (
                 <p className="faculty-meta">
-                  {selectedProfile.slot.subject}{selectedProfile.slot.section ? ` · ${selectedProfile.slot.section}` : ''}{selectedProfile.slot.block ? ` · Teaching block: ${selectedProfile.slot.block}` : ' · Teaching block: Not specified'}{selectedProfile.slot.room ? ` · Room: ${selectedProfile.slot.room}` : ''}
+                   {selectedProfile.slot.subject}{selectedProfile.slot.subjectCode ? ` (${selectedProfile.slot.subjectCode})` : ''}{selectedProfile.slot.section ? ` · ${selectedProfile.slot.section}` : ''}{selectedProfile.slot.block ? ` · Teaching block: ${selectedProfile.slot.block}` : ' · Teaching block: Not specified'}{selectedProfile.slot.room ? ` · Room: ${selectedProfile.slot.room}` : ''}
                 </p>
               )}
               {selectedProfile.currentLocation && <p className="faculty-meta">Location: {selectedProfile.currentLocation}</p>}

@@ -12,6 +12,7 @@ const timetableSchema = new mongoose.Schema({
   day: { type: String, required: true, trim: true },
   slot: { type: String, required: true, trim: true },
   subject: { type: String, required: true, trim: true },
+  subjectCode: { type: String, default: '', trim: true, uppercase: true },
   block: { type: String, default: '', trim: true },
   sharedFaculty: { type: String, default: '', trim: true },
   room: { type: String, default: '', trim: true },

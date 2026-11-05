@@ -1,13 +1,19 @@
-import { useState } from 'react'
-import { loginStudent, registerStudent, requestPasswordReset } from '../services/facultyApi.js'
+import { useEffect, useState } from 'react'
+import { getAcademicSettings, loginStudent, registerStudent, requestPasswordReset } from '../services/facultyApi.js'
 
 export default function StudentLogin({ onLogin }) {
   const [mode, setMode] = useState('login')
   const [rollNo, setRollNo] = useState('')
   const [password, setPassword] = useState('')
   const [email, setEmail] = useState('')
-  const [academicLevel, setAcademicLevel] = useState('')
   const [department, setDepartment] = useState('')
+  const [currentSemester, setCurrentSemester] = useState('')
+  const [section, setSection] = useState('')
+  const [firstYearSections, setFirstYearSections] = useState([])
+
+  useEffect(() => {
+    getAcademicSettings().then((settings) => setFirstYearSections(settings.firstYearSections || [])).catch(() => setFirstYearSections([]))
+  }, [])
   const [forgot, setForgot] = useState(false)
   const [error, setError] = useState('')
   const [loading, setLoading] = useState(false)
@@ -16,14 +22,30 @@ export default function StudentLogin({ onLogin }) {
     return value.trim().toUpperCase()
   }
 
+  function handleRollNoChange(value) {
+    const normalized = normalizeRollNo(value)
+    setRollNo(normalized)
+    const match = normalized.match(/^([A-Z])\d{2}(CS)\d{3}$/)
+    setDepartment(match ? 'CSE' : '')
+  }
+
   async function handleSubmit(event) {
     event.preventDefault()
 
     const cleanedRollNo = normalizeRollNo(rollNo)
 
-    if (!/^([A-Z])(\d{2})([A-Z]{2})(\d{3})$/.test(cleanedRollNo)) {
+    if (!/^([A-Z])(\d{2})(CS)(\d{3})$/.test(cleanedRollNo)) {
       setError('Roll number must be in format B24CS269')
       return
+    }
+
+    if (mode === 'register') {
+      const rollDepartment = cleanedRollNo.match(/^([A-Z])\d{2}(CS)\d{3}$/) ? 'CSE' : ''
+      const selectedSemester = Number(currentSemester)
+      if (!selectedSemester || !new RegExp(`^${selectedSemester}${rollDepartment}\\d+$`).test(section.toUpperCase())) {
+        setError(`Section must match the selected semester, for example ${selectedSemester || '5'}${rollDepartment || 'CSE'}1`)
+        return
+      }
     }
 
     if (!password.trim() || password.trim().length < 4) {
@@ -36,7 +58,7 @@ export default function StudentLogin({ onLogin }) {
 
     try {
       const request = mode === 'register' ? registerStudent : loginStudent
-      const response = await request({ rollNo: cleanedRollNo, password: password.trim(), email, academicLevel, department })
+      const response = await request({ rollNo: cleanedRollNo, password: password.trim(), email, currentSemester, section })
 
       onLogin({
         studentName: response.rollNo,
@@ -50,6 +72,7 @@ export default function StudentLogin({ onLogin }) {
         , currentAcademicYear: response.currentAcademicYear
         , currentSemester: response.currentSemester
         , section: response.section
+        , token: response.token
       })
     } catch (requestError) {
       setError(requestError.message)
@@ -96,18 +119,21 @@ export default function StudentLogin({ onLogin }) {
 
           {!forgot && mode === 'register' && <>
             <label>
-              Current B.Tech year
-              <select value={academicLevel} onChange={(event) => setAcademicLevel(event.target.value)} required>
-                <option value="">Select current year</option>
-                {[1, 2, 3, 4].map((year) => { const cohortStart = new Date().getFullYear() - (year - 1); return <option key={year} value={year}>Year {year} ({cohortStart}–{cohortStart + 4})</option> })}
+              Current semester
+              <select value={currentSemester} onChange={(event) => setCurrentSemester(event.target.value)} required>
+                <option value="">Select current semester</option>
+                {[1, 2, 3, 4, 5, 6, 7, 8].map((semester) => <option key={semester} value={semester}>Semester {semester} · Year {Math.ceil(semester / 2)}</option>)}
               </select>
             </label>
             <label>
               Branch
-              <select value={department} onChange={(event) => setDepartment(event.target.value)} required>
-                <option value="">Select branch</option>
-                {['CSE', 'CSM', 'CSN', 'CSO', 'EEE', 'ECE', 'ME', 'CE'].map((branch) => <option key={branch} value={branch}>{branch}</option>)}
-              </select>
+              <input value={department} readOnly placeholder="Enter roll number first" required />
+            </label>
+            <label>
+              Section
+              {currentSemester === '1' && firstYearSections.find((entry) => entry.department === department)?.sections?.length
+                ? <select value={section} onChange={(event) => setSection(event.target.value)} required><option value="">Select section</option>{(firstYearSections.find((entry) => entry.department === department)?.sections || []).map((option) => <option key={option} value={option}>{option}</option>)}</select>
+                : <input value={section} onChange={(event) => setSection(event.target.value.toUpperCase())} placeholder={`${currentSemester || '5'}${department || 'CSE'}1`} required />}
             </label>
           </>}
 
@@ -115,8 +141,8 @@ export default function StudentLogin({ onLogin }) {
             Roll number
             <input
               value={rollNo}
-              onChange={(event) => setRollNo(event.target.value)}
-              placeholder="B24CS269"
+              onChange={(event) => handleRollNoChange(event.target.value)}
+              placeholder="B24CSE269"
               autoCapitalize="characters"
             />
           </label>

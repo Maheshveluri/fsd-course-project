@@ -49,7 +49,7 @@ input:focus, select:focus, textarea:focus { border-color: var(--teal); box-shado
 .class-timetable-heading h3 { font-size: 1.45rem; }
 .class-selector { width: min(280px, 100%); }
 .class-timetable-scroll { overflow-x: auto; }
-.class-timetable-table { width: 100%; min-width: 900px; border-collapse: collapse; font-size: 12px; }
+.class-timetable-table { width: max-content; min-width: 900px; border-collapse: collapse; font-size: 12px; }
 .class-timetable-table th, .class-timetable-table td { min-width: 135px; padding: 10px; border: 1px solid var(--line); vertical-align: top; text-align: left; }
 .class-timetable-table thead th { color: var(--ink); background: var(--mint); font-weight: 700; }
 .class-timetable-table tbody > tr > th { width: 135px; color: var(--muted); background: #f8faf8; font-weight: 700; white-space: nowrap; }

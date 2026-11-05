@@ -59,6 +59,10 @@ export default function App() {
     setActivePage('student')
   }
 
+  function handleStudentUpdated(studentInfo) {
+    setStudent((current) => current ? { ...current, ...studentInfo } : current)
+  }
+
   function handleFacultyLogin(facultyInfo) {
     setFacultyUser(facultyInfo)
     setStudent(null)
@@ -140,7 +144,7 @@ export default function App() {
         <FacultyStatusUpdate faculty={faculty} facultyUser={facultyUser} adminUser={adminUser} onFacultyUpdated={handleFacultyUpdated} onFacultyCreated={handleFacultyCreated} onTimetableImported={handleTimetableImported} />
       ) : student ? (
         activePage === 'student' ? (
-          <StudentFacultySearch faculty={faculty} loading={loading} error={error} student={student} />
+          <StudentFacultySearch faculty={faculty} loading={loading} error={error} student={student} onStudentUpdated={handleStudentUpdated} />
         ) : (
           <FacultyStatusUpdate faculty={faculty} facultyUser={facultyUser} adminUser={adminUser} onFacultyUpdated={handleFacultyUpdated} onFacultyCreated={handleFacultyCreated} onTimetableImported={handleTimetableImported} />
         )

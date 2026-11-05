@@ -7,6 +7,18 @@ const promotionSchema = new mongoose.Schema({
   toSemester: Number,
   studentsPromoted: Number,
   studentsGraduated: Number,
+  previousActiveAcademicYear: Number,
+  previousActiveSemester: Number,
+  previousActiveTerms: [{ academicYear: Number, semester: Number }],
+  previousFirstYearSections: [{ department: String, sections: [String] }],
+  studentChanges: [{
+    studentId: String,
+    currentAcademicYear: Number,
+    currentSemester: Number,
+    section: String,
+    isArchived: Boolean,
+    graduatedAt: Date
+  }],
   promotedAt: { type: Date, default: Date.now }
 }, { _id: false })
 
@@ -15,7 +27,7 @@ const academicSettingsSchema = new mongoose.Schema({
   activeAcademicYear: { type: Number, min: 1, max: 4, default: 1 },
   activeSemester: { type: Number, min: 1, max: 8, default: 1 },
   activeTerms: {
-    type: [{ academicYear: { type: Number, min: 1, max: 4 }, semester: { type: Number, min: 1, max: 8 }, batchStartYear: { type: Number, min: 2000, max: 2100, default: null } }],
+    type: [{ academicYear: { type: Number, min: 1, max: 4 }, semester: { type: Number, min: 1, max: 8 } }],
     default: [
       { academicYear: 1, semester: 1 },
       { academicYear: 2, semester: 3 },
@@ -24,6 +36,10 @@ const academicSettingsSchema = new mongoose.Schema({
     ]
   },
   academicSession: { type: String, default: '' },
+  firstYearSections: {
+    type: [{ department: { type: String, uppercase: true, trim: true }, sections: { type: [String], default: [] } }],
+    default: []
+  },
   semesterStartsAt: { type: Date, default: null },
   promotionHistory: { type: [promotionSchema], default: [] }
 }, { timestamps: true })

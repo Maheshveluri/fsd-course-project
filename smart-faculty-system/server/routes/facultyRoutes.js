@@ -20,7 +20,7 @@ import {
 } from '../controllers/facultyController.js'
 import { requireFaculty, requireFacultyOrAdmin } from '../middleware/facultyAuth.js'
 import { requireAdmin } from '../middleware/facultyAuth.js'
-import { getAcademicSettings, updateAcademicSettings, listStudents, updateStudentPlacement, promoteStudents } from '../controllers/academicController.js'
+import { getAcademicSettings, updateAcademicSettings, listStudents, listAcademicSections, updateStudentPlacement, promoteStudents, undoLastPromotion } from '../controllers/academicController.js'
 import { getTimetable, getTimetableTerms } from '../controllers/timetableController.js'
 import { requestPasswordReset, resetPassword } from '../controllers/passwordResetController.js'
 
@@ -30,10 +30,12 @@ router.get('/', getFaculty)
 router.get('/search', getFaculty)
 router.get('/academic/settings', getAcademicSettings)
 router.get('/academic/students', requireAdmin, listStudents)
+router.get('/academic/sections', requireFaculty, listAcademicSections)
 router.get('/timetable/terms', getTimetableTerms)
 router.get('/timetable', getTimetable)
 router.put('/academic/settings', requireAdmin, updateAcademicSettings)
 router.post('/academic/promote', requireAdmin, promoteStudents)
+router.post('/academic/promote/undo', requireAdmin, undoLastPromotion)
 router.put('/academic/students/:id', requireAdmin, updateStudentPlacement)
 router.get('/timetable/imports', requireAdmin, getTimetableImportHistory)
 router.get('/timetable/imports/:importId/download', requireAdmin, downloadTimetableImport)

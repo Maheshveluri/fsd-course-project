@@ -1,5 +1,6 @@
 import Student, { parseRollNo } from '../models/Student.js'
 import AcademicSettings from '../models/AcademicSettings.js'
+import { createToken } from '../middleware/facultyAuth.js'
 
 function getAutomaticPlacement(student, settings) {
   const admissionYear = Number(student.admissionYear || (student.year < 100 ? 2000 + student.year : student.year))
@@ -15,7 +16,7 @@ function getAutomaticPlacement(student, settings) {
 
 export async function registerStudent(request, response) {
   try {
-    const { rollNo, password, email, academicLevel, academicYear, department } = request.body || {}
+    const { rollNo, password, email, currentSemester, section } = request.body || {}
     const parsed = parseRollNo(rollNo)
 
     if (!parsed) {
@@ -30,14 +31,16 @@ export async function registerStudent(request, response) {
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(normalizedEmail)) {
       return response.status(400).json({ message: 'A valid email address is required' })
     }
-    const selectedAcademicLevel = Number(academicLevel)
-    const cohortStartYear = Number(academicYear) || (new Date().getFullYear() - (selectedAcademicLevel - 1))
-    const normalizedDepartment = String(department || '').trim().toUpperCase()
-    if (!Number.isInteger(selectedAcademicLevel) || selectedAcademicLevel < 1 || selectedAcademicLevel > 4) {
-      return response.status(400).json({ message: 'Select a valid current B.Tech year.' })
+    const selectedSemester = Number(currentSemester)
+    const currentAcademicYear = Math.ceil(selectedSemester / 2)
+    const normalizedDepartment = parsed.department === 'CS' ? 'CSE' : parsed.department
+    if (!Number.isInteger(selectedSemester) || selectedSemester < 1 || selectedSemester > 8) {
+      return response.status(400).json({ message: 'Select a valid semester from 1 to 8.' })
     }
-    if (!['CSE', 'CSM', 'CSN', 'CSO', 'EEE', 'ME', 'CE', 'ECE'].includes(normalizedDepartment)) {
-      return response.status(400).json({ message: 'Select a valid branch.' })
+    const normalizedSection = String(section || '').trim().toUpperCase()
+    const sectionPattern = new RegExp(`^${selectedSemester}${normalizedDepartment}\\d+$`)
+    if (!sectionPattern.test(normalizedSection)) {
+      return response.status(400).json({ message: `Section must match Semester ${selectedSemester} ${normalizedDepartment}, for example ${selectedSemester}${normalizedDepartment}1.` })
     }
 
     const existingStudent = await Student.findOne({ rollNo: parsed.rollNo })
@@ -46,21 +49,28 @@ export async function registerStudent(request, response) {
     }
 
     const settings = await AcademicSettings.findOne({ key: 'default' })
-    const activeTerm = settings?.activeTerms?.find((term) => term.academicYear === selectedAcademicLevel)
-    const startingSemester = activeTerm?.semester || (selectedAcademicLevel * 2 - 1)
+    if (selectedSemester === 1) {
+      const configuredSections = settings?.firstYearSections?.find((entry) => entry.department === normalizedDepartment)?.sections || []
+      if (!configuredSections.length) {
+        return response.status(400).json({ message: `First-year ${normalizedDepartment} sections have not been configured by the administrator yet.` })
+      }
+      if (!configuredSections.includes(normalizedSection)) {
+        return response.status(400).json({ message: `Select one of the configured ${normalizedDepartment} first-year sections.` })
+      }
+    }
     const student = await Student.create({
       rollNo: parsed.rollNo,
       password: String(password).trim(),
       email: normalizedEmail,
       batch: parsed.batch,
       year: parsed.year,
-      admissionYear: cohortStartYear,
-      graduationYear: cohortStartYear + 4,
+      admissionYear: 2000 + parsed.year,
+      graduationYear: 2004 + parsed.year,
       department: normalizedDepartment,
       studentNumber: parsed.studentNumber,
-      currentAcademicYear: selectedAcademicLevel,
-      currentSemester: startingSemester,
-      section: ''
+      currentAcademicYear,
+      currentSemester: selectedSemester,
+      section: normalizedSection
     })
 
     return response.status(201).json({
@@ -73,7 +83,8 @@ export async function registerStudent(request, response) {
       currentAcademicYear: student.currentAcademicYear,
       currentSemester: student.currentSemester,
       section: student.section,
-      department: student.department
+      department: student.department,
+      token: createToken('student', student.rollNo)
     })
   } catch (error) {
     if (error.code === 11000) {
@@ -122,9 +133,57 @@ export async function loginStudent(request, response) {
       currentAcademicYear: placement.currentAcademicYear,
       currentSemester: placement.currentSemester,
       section: student.section,
-      department: student.department
+      department: student.department,
+      token: createToken('student', student.rollNo)
     })
   } catch (error) {
     return response.status(500).json({ message: 'Server error' })
   }
+}
+
+export async function getStudentProfile(request, response) {
+  const student = await Student.findOne({ rollNo: request.auth.rollNo }).select('-password -passwordResetToken -passwordResetExpires')
+  if (!student || student.isArchived) return response.status(404).json({ message: 'Student profile not found or archived.' })
+  return response.json({
+    _id: student._id,
+    rollNo: student.rollNo,
+    batch: student.batch,
+    year: student.year,
+    admissionYear: student.admissionYear,
+    graduationYear: student.graduationYear,
+    currentAcademicYear: student.currentAcademicYear,
+    currentSemester: student.currentSemester,
+    section: student.section,
+    department: student.department
+  })
+}
+
+export async function getStudentSections(request, response) {
+  const student = await Student.findOne({ rollNo: request.auth.rollNo, isArchived: { $ne: true } }).select('department admissionYear')
+  if (!student) return response.status(404).json({ message: 'Student profile not found or archived.' })
+
+  const hasSemester = request.query.semester !== undefined && request.query.semester !== ''
+  const semester = Number(request.query.semester)
+  if (hasSemester && (!Number.isInteger(semester) || semester < 1 || semester > 8)) {
+    return response.status(400).json({ message: 'Semester must be between 1 and 8.' })
+  }
+
+  const students = await Student.find({
+    isArchived: { $ne: true },
+    department: student.department
+  }).select('section currentSemester')
+  if (!hasSemester) {
+    const sections = [...new Set(students.map(({ section }) => String(section || '').trim().toUpperCase()).filter(Boolean))]
+      .sort((first, second) => first.localeCompare(second, undefined, { numeric: true }))
+    return response.json({ sections })
+  }
+  const sections = [...new Set(students.map(({ section, currentSemester }) => {
+    const normalizedSection = String(section || '').trim().toUpperCase()
+    const match = normalizedSection.match(/^\d+([A-Z]+)(\d+)$/)
+    if (currentSemester < semester) return ''
+    if (currentSemester === semester) return normalizedSection
+    return match ? `${semester}${match[1]}${match[2]}` : ''
+  }).filter(Boolean))].sort((first, second) => first.localeCompare(second, undefined, { numeric: true }))
+
+  return response.json({ semester, sections })
 }

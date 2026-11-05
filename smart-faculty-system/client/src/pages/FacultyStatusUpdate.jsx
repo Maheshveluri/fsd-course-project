@@ -8,7 +8,8 @@ import {
   importTimetableWorkbook,
   getTimetableImportHistory,
   updateMyTimetable,
-  getAcademicSettings
+  getAcademicSettings,
+  getAcademicSections
 } from '../services/facultyApi.js'
 import AcademicAdminPanel from '../components/AcademicAdminPanel.jsx'
 
@@ -60,6 +61,11 @@ function scheduleTimeInput(value) {
   return `${String(hour).padStart(2, '0')}:${minuteText}`
 }
 
+function semesterFromSection(section) {
+  const match = String(section || '').trim().toUpperCase().match(/^(\d+)[A-Z]+\d+$/)
+  return match ? Number(match[1]) : null
+}
+
 export default function FacultyStatusUpdate({ faculty, facultyUser, adminUser, onFacultyUpdated, onFacultyCreated, onTimetableImported }) {
   const [selectedId, setSelectedId] = useState('')
   const [status, setStatus] = useState('Available')
@@ -89,7 +95,7 @@ export default function FacultyStatusUpdate({ faculty, facultyUser, adminUser, o
   const [fileInputKey, setFileInputKey] = useState(0)
   const [timetableEntries, setTimetableEntries] = useState([])
   const [timetableDay, setTimetableDay] = useState('Monday')
-  const [timetableDraft, setTimetableDraft] = useState({ startTime: '09:30', endTime: '10:30', subject: '', semester: '', section: '', block: '', room: '', sharedFaculty: '' })
+  const [timetableDraft, setTimetableDraft] = useState({ startTime: '09:30', endTime: '10:30', subject: '', subjectCode: '', semester: '', section: '', block: '', room: '', sharedFaculty: '' })
   const [editingTimetableIndex, setEditingTimetableIndex] = useState(null)
   const [timetableSaving, setTimetableSaving] = useState(false)
   const [timetableMessage, setTimetableMessage] = useState('')
@@ -99,6 +105,7 @@ export default function FacultyStatusUpdate({ faculty, facultyUser, adminUser, o
   const [targetSemester, setTargetSemester] = useState(null)
   const [targetSection, setTargetSection] = useState('')
   const [targetBatchStartYear, setTargetBatchStartYear] = useState(null)
+  const [availableSections, setAvailableSections] = useState([])
 
   const selectedFaculty = faculty.find((member) => member._id === selectedId)
   const isAdmin = Boolean(adminUser)
@@ -148,6 +155,22 @@ export default function FacultyStatusUpdate({ faculty, facultyUser, adminUser, o
   }, [facultyUser])
 
   useEffect(() => {
+    if (!facultyUser) return undefined
+    let cancelled = false
+    async function loadSections() {
+      try {
+        const result = await getAcademicSections({}, facultyUser.token)
+        if (!cancelled) setAvailableSections(result.sections || [])
+      } catch {
+        if (!cancelled) setAvailableSections([])
+      }
+    }
+    loadSections()
+    const refreshTimer = setInterval(loadSections, 10000)
+    return () => { cancelled = true; clearInterval(refreshTimer) }
+  }, [facultyUser])
+
+  useEffect(() => {
     const semesterMap = { I: 1, II: 2, III: 3, IV: 4, V: 5, VI: 6, VII: 7, VIII: 8 }
     const entries = selectedFaculty?.timetable || []
     setTimetableEntries(entries.filter((entry) => (!targetSemester || (semesterMap[String(entry.semester).toUpperCase()] || Number(entry.semester)) === targetSemester) && (!targetSection || String(entry.section).toUpperCase() === targetSection)))
@@ -155,9 +178,12 @@ export default function FacultyStatusUpdate({ faculty, facultyUser, adminUser, o
     setTimetableMessage('')
   }, [selectedId, activeSemester, targetSemester, targetSection])
 
-  const sectionOptions = [...new Set((selectedFaculty?.timetable || [])
-    .filter((entry) => !targetSemester || String(entry.semester).toUpperCase() === String(targetSemester) || Number(entry.semester) === targetSemester)
-    .map((entry) => String(entry.section || '').toUpperCase()).filter(Boolean))].sort()
+  // Only show sections returned from the admin-controlled active semester list.
+  // Do not merge historical timetable sections here, otherwise old sections
+  // such as 5CSE1 can reappear after the admin promotes the cohort to 6CSE.
+  const sectionOptions = [...new Set(availableSections)]
+    .filter(Boolean)
+    .sort((first, second) => first.localeCompare(second, undefined, { numeric: true }))
 
   useEffect(() => {
     if (facultyUser) {
@@ -200,7 +226,7 @@ export default function FacultyStatusUpdate({ faculty, facultyUser, adminUser, o
     setMessage('')
     try {
       const [updatedStatus] = await Promise.all([
-        updateFacultyStatus(selectedId, status, availabilityDate, availabilityStartTime, availabilityEndTime, adminUser?.token || facultyUser?.token),
+        updateFacultyStatus(selectedId, status, availabilityDate, availabilityStartTime, availabilityEndTime, reason, adminUser?.token || facultyUser?.token),
         updateFacultyLocation(selectedId, location, adminUser?.token || facultyUser?.token),
         updateFacultyReason(selectedId, reason, adminUser?.token || facultyUser?.token)
       ])
@@ -265,8 +291,22 @@ export default function FacultyStatusUpdate({ faculty, facultyUser, adminUser, o
   }
 
   function resetTimetableDraft() {
-    setTimetableDraft({ startTime: '09:30', endTime: '10:30', subject: '', semester: activeSemester ? String(activeSemester) : '', section: '', block: '', room: '', sharedFaculty: '' })
+    setTimetableDraft({ startTime: '09:30', endTime: '10:30', subject: '', subjectCode: '', semester: activeSemester ? String(activeSemester) : '', section: '', block: '', room: '', sharedFaculty: '' })
     setEditingTimetableIndex(null)
+  }
+
+  function selectTimetableSection(section) {
+    const semester = semesterFromSection(section)
+    const term = activeTerms.find((item) => Number(item.semester) === semester)
+    setTargetSection(section)
+    setTargetSemester(semester)
+    setTargetAcademicYear(term?.academicYear || (semester ? Math.ceil(semester / 2) : null))
+    setTargetBatchStartYear(term?.batchStartYear || null)
+    setTimetableEntries((selectedFaculty?.timetable || []).filter((entry) => {
+      const entrySemester = ({ I: 1, II: 2, III: 3, IV: 4, V: 5, VI: 6, VII: 7, VIII: 8 }[String(entry.semester).toUpperCase()] || Number(entry.semester))
+      return entrySemester === semester && String(entry.section || '').toUpperCase() === String(section).toUpperCase()
+    }))
+    setTimetableMessage('Saved periods loaded. You can edit them and save the changes.')
   }
 
   function editTimetableEntry(index, entry) {
@@ -277,6 +317,7 @@ export default function FacultyStatusUpdate({ faculty, facultyUser, adminUser, o
       startTime: scheduleTimeInput(startTime),
       endTime: scheduleTimeInput(endTime),
       subject: entry.subject || '',
+      subjectCode: entry.subjectCode || '',
       semester: entry.semester || '',
       section: entry.section || '',
       block: entry.block || '',
@@ -307,6 +348,7 @@ export default function FacultyStatusUpdate({ faculty, facultyUser, adminUser, o
       day: timetableDay,
       slot: `${timetableDraft.startTime} - ${timetableDraft.endTime}`,
       subject: timetableDraft.subject.trim(),
+      subjectCode: timetableDraft.subjectCode.trim().toUpperCase(),
       semester: String(targetSemester),
       section: selectedSection,
       block: timetableDraft.block.trim(),
@@ -409,9 +451,10 @@ export default function FacultyStatusUpdate({ faculty, facultyUser, adminUser, o
           <div className="form-row">
             <label>
               Current status
-              <select value={status} onChange={(event) => setStatus(event.target.value)} disabled={!availabilityEditable}>
-                {statuses.map((option) => <option key={option}>{option}</option>)}
-              </select>
+              <input list="faculty-status-suggestions" value={status} onChange={(event) => setStatus(event.target.value)} placeholder="Optional: Guest Lecture, Exam Duty" disabled={!availabilityEditable} />
+              <datalist id="faculty-status-suggestions">
+                {statuses.map((option) => <option key={option} value={option} />)}
+              </datalist>
             </label>
             <label>
               Current location
@@ -458,10 +501,7 @@ export default function FacultyStatusUpdate({ faculty, facultyUser, adminUser, o
           <h3>Manage my timetable</h3>
           <p className="section-description">Your faculty ID is fixed to your login. Add or edit your own weekly teaching periods.</p>
           <div className="form-row">
-            <label>Active year<select value={targetAcademicYear || ''} onChange={(event) => { const year = Number(event.target.value); const term = activeTerms.find((item) => item.academicYear === year); setTargetAcademicYear(year); setTargetSemester(term?.semester || year * 2 - 1); setTargetBatchStartYear(term?.batchStartYear || null); setTargetSection(''); setTimetableEntries([]) }} required>{activeTerms.map((term) => <option key={term.academicYear} value={term.academicYear}>Year {term.academicYear}</option>)}</select></label>
-            <label>Semester<select value={targetSemester || ''} onChange={(event) => { setTargetSemester(Number(event.target.value)); setTargetSection(''); setTimetableEntries([]) }} required>{[targetAcademicYear * 2 - 1, targetAcademicYear * 2].map((semester) => { const activeTerm = activeTerms.find((term) => term.academicYear === targetAcademicYear && term.semester === semester); return <option key={semester} value={semester} disabled={!activeTerm}>Semester {semester}{activeTerm ? ' (Active)' : ' (Inactive)'}</option> })}</select></label>
-            <label>Cohort<input value={targetBatchStartYear ? `${targetBatchStartYear}-${targetBatchStartYear + 4}` : 'Set cohort in admin'} readOnly required /></label>
-            <label>Section<input list="faculty-section-options" value={targetSection} onChange={(event) => setTargetSection(event.target.value.toUpperCase())} placeholder="5CSE5" required /><datalist id="faculty-section-options">{sectionOptions.map((section) => <option key={section} value={section} />)}</datalist></label>
+            <label>Section<select value={targetSection} onChange={(event) => selectTimetableSection(event.target.value)} required><option value="">Select section</option>{sectionOptions.map((section) => <option key={section} value={section}>{section}</option>)}</select></label>
           </div>
           <label className="locked-faculty-id">
             Faculty ID
@@ -484,7 +524,7 @@ export default function FacultyStatusUpdate({ faculty, facultyUser, adminUser, o
             </div>
             <div className="form-row">
               <label>Subject<input value={timetableDraft.subject} onChange={(event) => setTimetableDraft({ ...timetableDraft, subject: event.target.value })} placeholder="e.g. Data Structures" required /></label>
-              <label>Active semester<input value={activeSemester ? `Semester ${activeSemester}` : 'Loading...'} readOnly required /></label>
+              <label>Subject code<input value={timetableDraft.subjectCode} onChange={(event) => setTimetableDraft({ ...timetableDraft, subjectCode: event.target.value })} placeholder="e.g. CS301" /></label>
             </div>
             <div className="form-row">
               <label>Selected section<input value={targetSection} readOnly placeholder="Select a section above" required /></label>
@@ -507,7 +547,7 @@ export default function FacultyStatusUpdate({ faculty, facultyUser, adminUser, o
               .sort((first, second) => scheduleSlotMinutes(first.entry.slot.split(' - ')[0]) - scheduleSlotMinutes(second.entry.slot.split(' - ')[0]))
               .map(({ entry, index }) => (
                 <div className="faculty-period-row" key={`${entry.semester}-${entry.section}-${entry.slot}-${index}`}>
-                  <span><strong>{entry.slot} · {entry.subject}</strong><small>{entry.semester} Semester · {entry.section} · Teaching block: {entry.block || 'Not specified'}{entry.room ? ` · Room ${entry.room}` : ''}</small></span>
+                  <span><strong>{entry.slot} · {entry.subject}{entry.subjectCode ? ` (${entry.subjectCode})` : ''}</strong><small>{entry.semester} Semester · {entry.section} · Teaching block: {entry.block || 'Not specified'}{entry.room ? ` · Room ${entry.room}` : ''}</small></span>
                   <span className="faculty-period-actions">
                     <button type="button" onClick={() => editTimetableEntry(index, entry)}>Edit</button>
                     <button type="button" onClick={() => { setTimetableEntries((current) => current.filter((_, currentIndex) => currentIndex !== index)); setTimetableMessage('Period removed from your pending timetable. Select Save timetable to publish the change.') }}>Remove</button>
@@ -559,12 +599,12 @@ export default function FacultyStatusUpdate({ faculty, facultyUser, adminUser, o
               <div className="imported-timetable-scroll">
                 <table>
                   <thead>
-                    <tr><th>Faculty ID</th><th>Day</th><th>Slot</th><th>Subject</th><th>Semester</th><th>Section</th><th>Block</th><th>Shared faculty</th><th>Room</th></tr>
+                    <tr><th>Faculty ID</th><th>Day</th><th>Slot</th><th>Subject</th><th>Subject code</th><th>Semester</th><th>Section</th><th>Block</th><th>Shared faculty</th><th>Room</th></tr>
                   </thead>
                   <tbody>
                     {importedEntries.map((entry, index) => (
                       <tr key={`${entry.facultyId}-${entry.semester}-${entry.section}-${entry.day}-${entry.slot}-${index}`}>
-                        <td>{entry.facultyId}</td><td>{entry.day}</td><td>{entry.slot}</td><td>{entry.subject}</td><td>{entry.semester}</td><td>{entry.section}</td><td>{entry.block}</td><td>{entry.sharedFaculty}</td><td>{entry.room}</td>
+                        <td>{entry.facultyId}</td><td>{entry.day}</td><td>{entry.slot}</td><td>{entry.subject}</td><td>{entry.subjectCode}</td><td>{entry.semester}</td><td>{entry.section}</td><td>{entry.block}</td><td>{entry.sharedFaculty}</td><td>{entry.room}</td>
                       </tr>
                     ))}
                   </tbody>

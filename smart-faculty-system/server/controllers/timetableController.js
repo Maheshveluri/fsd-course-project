@@ -41,14 +41,21 @@ export async function getTimetable(request, response) {
   const filter = { academicYear, semester, isArchived: false }
   if (request.query.department) filter.department = normalizeDepartment(request.query.department)
   if (request.query.section) filter.section = String(request.query.section).trim().toUpperCase()
-  if (request.query.batchStartYear) filter.batchStartYear = Number(request.query.batchStartYear)
+  if (request.query.batchStartYear) {
+    const batchStartYear = Number(request.query.batchStartYear)
+    filter.$or = [
+      { batchStartYear },
+      { batchStartYear: null },
+      { batchStartYear: { $exists: false } }
+    ]
+  }
   const entries = await Timetable.find(filter).sort({ day: 1, slot: 1, subject: 1 })
   return response.json({ academicYear, semester, entries })
 }
 
 export function isActiveTerm(settings, academicYear, semester, batchStartYear) {
   const terms = settings?.activeTerms?.length ? settings.activeTerms : [{ academicYear: settings?.activeAcademicYear || 1, semester: settings?.activeSemester || 1 }]
-  return terms.some((term) => Number(term.academicYear) === Number(academicYear) && Number(term.semester) === Number(semester) && (!term.batchStartYear || Number(term.batchStartYear) === Number(batchStartYear)))
+  return terms.some((term) => Number(term.academicYear) === Number(academicYear) && Number(term.semester) === Number(semester))
 }
 
 export async function getTimetableTerms(request, response) {

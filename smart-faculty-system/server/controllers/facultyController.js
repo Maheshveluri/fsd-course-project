@@ -229,13 +229,18 @@ async function updateFacultyField(request, response, field) {
 }
 
 export function updateStatus(request, response) {
-  if (!statuses.includes(request.body.currentStatus)) {
-    return response.status(400).json({ message: 'Invalid faculty status' })
-  }
-
-  const { availabilityDate, availabilityStartTime, availabilityEndTime } = request.body
-  if (!availabilityDate || !availabilityStartTime || !availabilityEndTime) {
-    return response.status(400).json({ message: 'Date, start time, and end time are required' })
+  const availabilityDate = String(request.body.availabilityDate || request.body.date || '').trim()
+  const availabilityStartTime = String(request.body.availabilityStartTime || request.body.startTime || '').trim()
+  const availabilityEndTime = String(request.body.availabilityEndTime || request.body.endTime || '').trim()
+  const { reason } = request.body
+  const currentStatus = String(request.body.currentStatus || '').trim() || 'Temporary update'
+  const missingFields = [
+    !availabilityDate && 'date',
+    !availabilityStartTime && 'start time',
+    !availabilityEndTime && 'end time'
+  ].filter(Boolean)
+  if (missingFields.length) {
+    return response.status(400).json({ message: `Enter the update ${missingFields.join(', ')}.` })
   }
 
   if (availabilityStartTime >= availabilityEndTime) {
@@ -245,11 +250,12 @@ export function updateStatus(request, response) {
   return Faculty.findByIdAndUpdate(
     request.params.id,
     {
-      currentStatus: request.body.currentStatus,
+      currentStatus,
       availabilityDate,
       availabilityTimeSlot: `${availabilityStartTime} - ${availabilityEndTime}`,
       availabilityStartTime,
-      availabilityEndTime
+      availabilityEndTime,
+      reason: String(reason || '').trim()
     },
     { new: true, runValidators: true }
   )
@@ -311,7 +317,8 @@ export function updateTimetable(request, response) {
     .catch((error) => handleControllerError(error, response))
 }
 
-const timetableColumns = ['facultyId', 'day', 'slot', 'subject', 'semester', 'section', 'block', 'sharedFaculty', 'room']
+const timetableColumns = ['facultyId', 'day', 'slot', 'subject', 'subjectCode', 'semester', 'section', 'block', 'sharedFaculty', 'room']
+const requiredTimetableColumns = ['facultyId', 'day', 'slot', 'subject', 'semester', 'section', 'block', 'sharedFaculty', 'room']
 const weekdays = new Set(['monday', 'tuesday', 'wednesday', 'thursday', 'friday', 'saturday', 'sunday'])
 const weekdayOrder = ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday', 'Sunday']
 
@@ -349,6 +356,38 @@ function slotStart(slot) {
   return match ? scheduleMinutes(match[1], match[2]) : 0
 }
 
+function slotRange(slot) {
+  const match = String(slot || '').match(/^(\d{1,2}):(\d{2})\s*-\s*(\d{1,2}):(\d{2})$/)
+  if (!match) return null
+  return {
+    start: scheduleMinutes(match[1], match[2]),
+    end: scheduleMinutes(match[3], match[4])
+  }
+}
+
+function findFacultyScheduleConflict(entries, existingEntries) {
+  for (let index = 0; index < entries.length; index += 1) {
+    const entry = entries[index]
+    const range = slotRange(entry.slot)
+    if (!range) continue
+    const sameSubmission = entries.slice(0, index).find((other) => {
+      const otherRange = slotRange(other.slot)
+      return String(other.day).toLowerCase() === String(entry.day).toLowerCase() && otherRange && range.start < otherRange.end && range.end > otherRange.start
+    })
+    if (sameSubmission) return `The faculty member already has another class on ${entry.day} during ${entry.slot} (${sameSubmission.section}).`
+    const storedConflict = existingEntries.find((other) => {
+      const otherRange = slotRange(other.slot)
+      return String(other.day).toLowerCase() === String(entry.day).toLowerCase() && otherRange && range.start < otherRange.end && range.end > otherRange.start
+    })
+    if (storedConflict) return `This overlaps an existing class on ${entry.day} during ${storedConflict.slot} (${storedConflict.section}).`
+  }
+  return ''
+}
+
+function semesterNumber(value) {
+  return { I: 1, II: 2, III: 3, IV: 4, V: 5, VI: 6, VII: 7, VIII: 8 }[String(value || '').trim().toUpperCase()] || Number(value)
+}
+
 function compareTimetableEntries(first, second) {
   const firstDay = weekdayOrder.indexOf(first.day)
   const secondDay = weekdayOrder.indexOf(second.day)
@@ -383,7 +422,7 @@ export async function importTimetable(request, response) {
       ['block', 'teachingblock'].includes(normalizedHeader.replace(/[\s_-]/g, ''))
     )?.[1]
     if (blockHeader) headerMap.set('block', blockHeader)
-    const missingColumns = timetableColumns.filter((column) => !headerMap.has(column.toLowerCase()))
+    const missingColumns = requiredTimetableColumns.filter((column) => !headerMap.has(column.toLowerCase()))
     if (missingColumns.length) {
       return response.status(400).json({ message: `Missing columns: ${missingColumns.join(', ')}` })
     }
@@ -399,6 +438,7 @@ export async function importTimetable(request, response) {
         day: value('day').toLowerCase().replace(/^\w/, (letter) => letter.toUpperCase()),
         slot: value('slot'),
         subject: value('subject'),
+        subjectCode: value('subjectCode').toUpperCase(),
         semester: value('semester').toUpperCase(),
         section: value('section').toUpperCase(),
         block: value('block'),
@@ -476,7 +516,7 @@ export async function importTimetable(request, response) {
     const importedFacultyIds = [...entriesByFaculty.keys()]
     const importedSemesterNumbers = [...importedSemesters].map((value) => ({ I: 1, II: 2, III: 3, IV: 4, V: 5, VI: 6, VII: 7, VIII: 8 }[value] || Number(value))).filter(Boolean)
     await Timetable.deleteMany({ facultyId: { $in: importedFacultyIds }, semester: { $in: importedSemesterNumbers } })
-    await Timetable.insertMany(importedRows.map(({ facultyId, facultyName, academicYear, semester, batchStartYear, department, day, slot, subject, section, block, sharedFaculty, room }) => ({ facultyId, facultyName, academicYear, semester, batchStartYear, department, day, slot, subject, section, block, sharedFaculty, room })))
+    await Timetable.insertMany(importedRows.map(({ facultyId, facultyName, academicYear, semester, batchStartYear, department, day, slot, subject, subjectCode, section, block, sharedFaculty, room }) => ({ facultyId, facultyName, academicYear, semester, batchStartYear, department, day, slot, subject, subjectCode, section, block, sharedFaculty, room })))
     const savedImport = await TimetableImport.create({
       fileName: sortedFileName,
       fileData: sortedFileData,
@@ -543,7 +583,7 @@ export async function updateMyTimetable(request, response) {
     const currentBatchStartYear = Number(batchStartYear || '') || null
     const currentSection = String(section || entries[0]?.section || '').trim().toUpperCase()
     if (!currentSection) return response.status(400).json({ message: 'Select a section before saving the timetable.' })
-    if (!isActiveTerm(settings, currentYear, currentSemester, currentBatchStartYear)) return response.status(400).json({ message: `Year ${currentYear}, Semester ${currentSemester}, cohort ${currentBatchStartYear || 'unassigned'} is not currently active.` })
+    if (!isActiveTerm(settings, currentYear, currentSemester, currentBatchStartYear)) return response.status(400).json({ message: `Year ${currentYear}, Semester ${currentSemester} is not currently active.` })
     const entrySemesters = entries.map((entry) => ({ I: 1, II: 2, III: 3, IV: 4, V: 5, VI: 6, VII: 7, VIII: 8 }[String(entry.semester).toUpperCase()] || Number(entry.semester)))
     if (entrySemesters.some((entrySemester, index) => entrySemester !== currentSemester || String(entries[index].section).toUpperCase() !== currentSection)) {
       return response.status(400).json({ message: `Faculty timetable updates are limited to Year ${currentYear}, Semester ${currentSemester}, Section ${currentSection}.` })
@@ -552,6 +592,10 @@ export async function updateMyTimetable(request, response) {
       const entrySemester = { I: 1, II: 2, III: 3, IV: 4, V: 5, VI: 6, VII: 7, VIII: 8 }[String(entry.semester).toUpperCase()] || Number(entry.semester)
       return !(entrySemester === currentSemester && String(entry.section).toUpperCase() === currentSection)
     })
+    const activeSemesters = new Set((settings?.activeTerms || [{ semester: currentSemester }]).map((term) => Number(term.semester)))
+    const activeStoredEntries = preservedEntries.filter((entry) => activeSemesters.has(semesterNumber(entry.semester)))
+    const scheduleConflict = findFacultyScheduleConflict(entries, activeStoredEntries)
+    if (scheduleConflict) return response.status(409).json({ message: scheduleConflict })
     const faculty = await Faculty.findOneAndUpdate(
       { facultyId: request.auth.facultyId },
       { $set: { timetable: [...preservedEntries, ...entries].sort(compareTimetableEntries) } },
@@ -560,7 +604,7 @@ export async function updateMyTimetable(request, response) {
     await Timetable.deleteMany({ facultyId: request.auth.facultyId, academicYear: currentYear, semester: currentSemester, section: currentSection })
     const currentEntries = entries
     if (currentEntries.length) {
-      await Timetable.insertMany(currentEntries.map((entry) => ({ facultyId: faculty.facultyId, facultyName: faculty.name, academicYear: currentYear, semester: currentSemester, batchStartYear: currentBatchStartYear, department: String(faculty.teachingDepartment || faculty.department).toUpperCase(), day: entry.day, slot: entry.slot, subject: entry.subject, section: entry.section, block: entry.block, sharedFaculty: entry.sharedFaculty, room: entry.room })))
+      await Timetable.insertMany(currentEntries.map((entry) => ({ facultyId: faculty.facultyId, facultyName: faculty.name, academicYear: currentYear, semester: currentSemester, batchStartYear: currentBatchStartYear, department: String(faculty.teachingDepartment || faculty.department).toUpperCase(), day: entry.day, slot: entry.slot, subject: entry.subject, subjectCode: entry.subjectCode || '', section: entry.section, block: entry.block, sharedFaculty: entry.sharedFaculty, room: entry.room })))
     }
     return response.json(faculty)
   } catch (error) {
@@ -576,6 +620,7 @@ export async function exportCurrentTimetable(request, response) {
       day: entry.day,
       slot: entry.slot,
       subject: entry.subject,
+      subjectCode: entry.subjectCode,
       semester: entry.semester,
       section: entry.section,
       block: entry.block,

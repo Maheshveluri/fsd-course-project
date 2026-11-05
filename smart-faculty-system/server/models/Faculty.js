@@ -101,7 +101,7 @@ const facultySchema = new mongoose.Schema(
     },
     currentStatus: {
       type: String,
-      enum: statuses,
+      trim: true,
       default: 'Available'
     },
     availabilityDate: {
@@ -151,6 +151,12 @@ const facultySchema = new mongoose.Schema(
             type: String,
             required: true,
             trim: true
+          },
+          subjectCode: {
+            type: String,
+            default: '',
+            trim: true,
+            uppercase: true
           },
           semester: {
             type: String,

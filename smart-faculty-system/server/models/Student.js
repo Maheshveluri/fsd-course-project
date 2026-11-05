@@ -86,7 +86,7 @@ export function parseRollNo(rollNo) {
   if (!rollNo) return null
 
   const normalized = String(rollNo).trim().toUpperCase()
-  const match = normalized.match(/^([A-Z])(\d{2})([A-Z]{2})(\d{3})$/)
+  const match = normalized.match(/^([A-Z])(\d{2})(CS)(\d{3})$/)
 
   if (!match) return null
 
@@ -114,7 +114,7 @@ studentSchema.pre('validate', function validateStudent(next) {
   this.year = parsed.year
   this.admissionYear = this.admissionYear || (parsed.year < 100 ? 2000 + parsed.year : parsed.year)
   this.graduationYear = this.graduationYear || this.admissionYear + 4
-  this.department = this.department || parsed.department
+  this.department = this.department || (parsed.department === 'CS' ? 'CSE' : parsed.department)
   this.studentNumber = parsed.studentNumber
 
   next()

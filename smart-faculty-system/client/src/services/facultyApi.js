@@ -1,7 +1,10 @@
 async function request(url, options = {}) {
   const response = await fetch(url, {
-    headers: { 'Content-Type': 'application/json' },
-    ...options
+    ...options,
+    headers: {
+      'Content-Type': 'application/json',
+      ...(options.headers || {})
+    }
   })
 
   const text = await response.text()
@@ -19,10 +22,10 @@ export function getFaculty() {
   return request('/api/faculty')
 }
 
-export function registerStudent({ rollNo, password, email, academicLevel, academicYear, department }) {
+export function registerStudent({ rollNo, password, email, currentSemester, section }) {
   return request('/api/student/register', {
     method: 'POST',
-    body: JSON.stringify({ rollNo, password, email, academicLevel, academicYear, department })
+    body: JSON.stringify({ rollNo, password, email, currentSemester, section })
   })
 }
 
@@ -33,6 +36,15 @@ export function loginStudent({ rollNo, password }) {
   })
 }
 
+export function getStudentProfile(token) {
+  return request('/api/student/me', { headers: { Authorization: `Bearer ${token}` } })
+}
+
+export function getStudentSections(semester, token) {
+  const query = semester ? `?semester=${encodeURIComponent(semester)}` : ''
+  return request(`/api/student/sections${query}`, { headers: { Authorization: `Bearer ${token}` } })
+}
+
 export function getAcademicSettings() {
   return request('/api/faculty/academic/settings')
 }
@@ -41,12 +53,45 @@ export function updateAcademicSettings(settings, token) {
   return request('/api/faculty/academic/settings', { method: 'PUT', headers: { Authorization: `Bearer ${token}` }, body: JSON.stringify(settings) })
 }
 
-export function promoteStudents(token) {
-  return request('/api/faculty/academic/promote', { method: 'POST', headers: { Authorization: `Bearer ${token}` } })
+export function promoteStudents({ firstYearSections = [] }, token) {
+  return request('/api/faculty/academic/promote', {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
+    body: JSON.stringify({ firstYearSections })
+  })
+}
+
+export function undoLastPromotion(token) {
+  return request('/api/faculty/academic/promote/undo', {
+    method: 'POST',
+    headers: { Authorization: `Bearer ${token}` }
+  })
 }
 
 export function getAdminStudents(token) {
   return request('/api/faculty/academic/students', { headers: { Authorization: `Bearer ${token}` } })
+}
+
+export async function downloadTimetableExport(token) {
+  const response = await fetch('/api/faculty/timetable/export.xlsx', { headers: { Authorization: `Bearer ${token}` } })
+  if (!response.ok) throw new Error('Unable to download the timetable Excel file.')
+  const blob = await response.blob()
+  const url = URL.createObjectURL(blob)
+  const link = document.createElement('a')
+  link.href = url
+  link.download = 'faculty-timetable-history.xlsx'
+  document.body.appendChild(link)
+  link.click()
+  link.remove()
+  URL.revokeObjectURL(url)
+}
+
+export function getAcademicSections({ semester, batchStartYear }, token) {
+  const params = new URLSearchParams()
+  if (semester) params.set('semester', semester)
+  else params.set('allActive', 'true')
+  if (batchStartYear) params.set('batchStartYear', batchStartYear)
+  return request(`/api/faculty/academic/sections?${params.toString()}`, { headers: { Authorization: `Bearer ${token}` } })
 }
 
 export function updateStudentPlacement(id, placement, token) {
@@ -111,11 +156,11 @@ export function createFaculty(faculty, token) {
   })
 }
 
-export function updateFacultyStatus(id, currentStatus, availabilityDate, availabilityStartTime, availabilityEndTime, token) {
+export function updateFacultyStatus(id, currentStatus, availabilityDate, availabilityStartTime, availabilityEndTime, reason, token) {
   return request(`/api/faculty/${id}/status`, {
     method: 'PUT',
     headers: { Authorization: `Bearer ${token}` },
-    body: JSON.stringify({ currentStatus, availabilityDate, availabilityStartTime, availabilityEndTime })
+    body: JSON.stringify({ currentStatus, availabilityDate, availabilityStartTime, availabilityEndTime, reason })
   })
 }
 
