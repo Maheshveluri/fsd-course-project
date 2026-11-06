@@ -1,5 +1,6 @@
+const API_URL = 'https://smart-faculty-system-api.onrender.com'
 async function request(url, options = {}) {
-  const response = await fetch(url, {
+  const response = await fetch(`${API_URL}${url}`, {
     ...options,
     headers: {
       'Content-Type': 'application/json',
@@ -73,7 +74,7 @@ export function getAdminStudents(token) {
 }
 
 export async function downloadTimetableExport(token) {
-  const response = await fetch('/api/faculty/timetable/export.xlsx', { headers: { Authorization: `Bearer ${token}` } })
+  const response = await fetch(`${API_URL}/api/faculty/timetable/export.xlsx`, { headers: { Authorization: `Bearer ${token}` } })
   if (!response.ok) throw new Error('Unable to download the timetable Excel file.')
   const blob = await response.blob()
   const url = URL.createObjectURL(blob)
