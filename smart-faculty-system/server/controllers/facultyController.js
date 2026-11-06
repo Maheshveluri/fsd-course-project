@@ -210,6 +210,17 @@ export async function createFaculty(request, response) {
   }
 }
 
+export async function deleteFaculty(request, response) {
+  try {
+    const faculty = await Faculty.findByIdAndDelete(request.params.id)
+    if (!faculty) return response.status(404).json({ message: 'Faculty member not found' })
+    await Timetable.deleteMany({ facultyId: faculty.facultyId })
+    return response.json({ message: `${faculty.name} was deleted.`, facultyId: faculty.facultyId })
+  } catch (error) {
+    return handleControllerError(error, response)
+  }
+}
+
 async function updateFacultyField(request, response, field) {
   try {
     const faculty = await Faculty.findByIdAndUpdate(

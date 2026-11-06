@@ -7,6 +7,12 @@ import StudentLogin from './pages/StudentLogin.jsx'
 import ResetPassword from './pages/ResetPassword.jsx'
 import { getFaculty } from './services/facultyApi.js'
 
+function getDeviceMode() {
+  if (window.innerWidth <= 650) return 'Mobile'
+  if (window.innerWidth <= 950) return 'Tablet'
+  return 'Laptop'
+}
+
 export default function App() {
   const [activePage, setActivePage] = useState('student')
   const [faculty, setFaculty] = useState([])
@@ -16,7 +22,20 @@ export default function App() {
   const [facultyUser, setFacultyUser] = useState(null)
   const [adminUser, setAdminUser] = useState(null)
   const [authMode, setAuthMode] = useState('student')
+  const [deviceMode, setDeviceMode] = useState(() => window.localStorage.getItem('smart-faculty-display-mode') || getDeviceMode())
   const isResetPage = window.location.pathname === '/reset-password'
+
+  function changeDeviceMode(event) {
+    const mode = event.target.value
+    setDeviceMode(mode)
+    window.localStorage.setItem('smart-faculty-display-mode', mode)
+  }
+
+  useEffect(() => {
+    const updateDeviceMode = () => setDeviceMode(getDeviceMode())
+    window.addEventListener('resize', updateDeviceMode)
+    return () => window.removeEventListener('resize', updateDeviceMode)
+  }, [])
 
   useEffect(() => {
     async function loadFaculty() {
@@ -44,6 +63,10 @@ export default function App() {
 
   function handleFacultyCreated(createdFaculty) {
     setFaculty((current) => [...current, createdFaculty].sort((first, second) => first.name.localeCompare(second.name)))
+  }
+
+  function handleFacultyDeleted(facultyId) {
+    setFaculty((current) => current.filter((member) => member._id !== facultyId))
   }
 
   async function handleTimetableImported() {
@@ -89,13 +112,18 @@ export default function App() {
 
   if (!student && !facultyUser && !adminUser) {
     return (
-      <main className="app-shell">
+      <main className={`app-shell app-shell--${deviceMode.toLowerCase()}`}>
         <header className="site-header">
           <div className="brand-mark">SF</div>
           <div>
             <p className="brand-kicker">Campus pulse</p>
             <h1>Smart Faculty Availability</h1>
           </div>
+          <select className="device-mode" aria-label="Choose display mode" value={deviceMode} onChange={changeDeviceMode}>
+            <option>Laptop</option>
+            <option>Tablet</option>
+            <option>Mobile</option>
+          </select>
         </header>
 
         <div className="hero-strip">
@@ -120,13 +148,18 @@ export default function App() {
   }
 
   return (
-    <main className="app-shell">
+    <main className={`app-shell app-shell--${deviceMode.toLowerCase()}`}>
       <header className="site-header">
         <div className="brand-mark">SF</div>
         <div>
           <p className="brand-kicker">Campus pulse</p>
           <h1>Smart Faculty Availability</h1>
         </div>
+        <select className="device-mode" aria-label="Choose display mode" value={deviceMode} onChange={changeDeviceMode}>
+          <option>Laptop</option>
+          <option>Tablet</option>
+          <option>Mobile</option>
+        </select>
       </header>
 
       <div className="hero-strip">
@@ -141,15 +174,15 @@ export default function App() {
       </nav>
 
       {adminUser ? (
-        <FacultyStatusUpdate faculty={faculty} facultyUser={facultyUser} adminUser={adminUser} onFacultyUpdated={handleFacultyUpdated} onFacultyCreated={handleFacultyCreated} onTimetableImported={handleTimetableImported} />
+        <FacultyStatusUpdate faculty={faculty} facultyUser={facultyUser} adminUser={adminUser} onFacultyUpdated={handleFacultyUpdated} onFacultyCreated={handleFacultyCreated} onFacultyDeleted={handleFacultyDeleted} onTimetableImported={handleTimetableImported} />
       ) : student ? (
         activePage === 'student' ? (
           <StudentFacultySearch faculty={faculty} loading={loading} error={error} student={student} onStudentUpdated={handleStudentUpdated} />
         ) : (
-          <FacultyStatusUpdate faculty={faculty} facultyUser={facultyUser} adminUser={adminUser} onFacultyUpdated={handleFacultyUpdated} onFacultyCreated={handleFacultyCreated} onTimetableImported={handleTimetableImported} />
+          <FacultyStatusUpdate faculty={faculty} facultyUser={facultyUser} adminUser={adminUser} onFacultyUpdated={handleFacultyUpdated} onFacultyCreated={handleFacultyCreated} onFacultyDeleted={handleFacultyDeleted} onTimetableImported={handleTimetableImported} />
         )
       ) : (
-        <FacultyStatusUpdate faculty={faculty} facultyUser={facultyUser} adminUser={adminUser} onFacultyUpdated={handleFacultyUpdated} onFacultyCreated={handleFacultyCreated} onTimetableImported={handleTimetableImported} />
+        <FacultyStatusUpdate faculty={faculty} facultyUser={facultyUser} adminUser={adminUser} onFacultyUpdated={handleFacultyUpdated} onFacultyCreated={handleFacultyCreated} onFacultyDeleted={handleFacultyDeleted} onTimetableImported={handleTimetableImported} />
       )}
     </main>
   )

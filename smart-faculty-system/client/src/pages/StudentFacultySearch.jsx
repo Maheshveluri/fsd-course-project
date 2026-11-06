@@ -330,6 +330,7 @@ export default function StudentFacultySearch({ faculty, loading, error, student,
   const classTimes = useMemo(() => [...new Set(classSchedule.map((slot) => slot.slot).filter(Boolean))]
     .sort((first, second) => getSlotStartMinutes(first) - getSlotStartMinutes(second) || getSlotEndMinutes(first) - getSlotEndMinutes(second)), [classSchedule])
 
+
   return (
     <section className="page-section student-layout">
       <div className="section-heading">
@@ -389,6 +390,7 @@ export default function StudentFacultySearch({ faculty, loading, error, student,
         </div>
         {!student.section && <p className="message message--error">Your section has not been assigned yet. You can still browse available cohort sections.</p>}
         {timetableLoading ? <p className="message">Loading timetable...</p> : timetableError ? <p className="message message--error">{timetableError}</p> : classSchedule.length > 0 ? (
+          <>
           <div className="class-timetable-scroll">
             <table className="class-timetable-table">
               <thead>
@@ -421,6 +423,7 @@ export default function StudentFacultySearch({ faculty, loading, error, student,
               </tbody>
             </table>
           </div>
+          </>
         ) : (
           <p className="message">No class timetable is available yet.</p>
         )}

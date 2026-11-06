@@ -1,6 +1,7 @@
 import { Router } from 'express'
 import {
   createFaculty,
+  deleteFaculty,
   clearMyAvailability,
   downloadTimetableImport,
   exportCurrentTimetable,
@@ -51,6 +52,7 @@ router.post('/reset-password', resetPassword)
 router.post('/admin/register', registerAdmin)
 router.post('/admin/login', loginAdmin)
 router.post('/', requireAdmin, createFaculty)
+router.delete('/:id', requireAdmin, deleteFaculty)
 router.put('/:id/status', requireFacultyOrAdmin, updateStatus)
 router.put('/:id/location', requireFacultyOrAdmin, updateLocation)
 router.put('/:id/reason', requireFacultyOrAdmin, updateReason)

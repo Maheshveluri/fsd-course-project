@@ -20,6 +20,8 @@ button, input, select, textarea { font: inherit; }
 button { cursor: pointer; }
 .app-shell { width: min(1120px, calc(100% - 40px)); margin: 0 auto; padding: 42px 0 70px; }
 .site-header { display: flex; align-items: center; gap: 16px; }
+.site-header .brand-mark { order: 3; margin-left: 0; }
+.device-mode { order: 2; width: auto; margin-left: auto; padding: 7px 10px; color: var(--teal); border: 1px solid var(--line); border-radius: 999px; background: var(--mint); font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: .6px; }
 .brand-mark { display: grid; place-items: center; width: 48px; height: 48px; color: white; background: var(--teal); font-family: 'Space Grotesk', sans-serif; font-weight: 700; letter-spacing: 0; transform: rotate(-4deg); }
 .brand-kicker, .eyebrow { margin: 0 0 3px; color: var(--coral); font-size: 11px; font-weight: 700; letter-spacing: 1.5px; text-transform: uppercase; }
 h1, h2, h3 { margin: 0; font-family: 'Space Grotesk', sans-serif; letter-spacing: 0; }
@@ -160,4 +162,71 @@ dt { color: var(--muted); font-size: 12px; } dd { max-width: 62%; margin: 0; tex
 .imported-timetable-scroll th, .imported-timetable-scroll td { padding: 9px 11px; border-bottom: 1px solid var(--line); text-align: left; }
 .imported-timetable-scroll th { position: sticky; top: 0; background: #f1f7f5; color: var(--ink); }
 @keyframes rise-in { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: translateY(0); } }
+@media (min-width: 651px) and (max-width: 950px) {
+  .app-shell { width: min(100% - 32px, 900px); padding-top: 32px; }
+  .page-nav { gap: 18px; flex-wrap: wrap; }
+  .section-heading { align-items: flex-start; flex-direction: column; gap: 16px; }
+  .student-summary { justify-content: flex-start; flex-wrap: wrap; }
+  .student-content { grid-template-columns: 1fr; }
+  .faculty-search-controls { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .faculty-search-controls .faculty-directory-search { grid-column: 1 / -1; }
+  .class-timetable-heading { align-items: flex-start; flex-direction: column; }
+  .schedule-filter { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .schedule-selection { grid-column: 1 / -1; margin: 0; }
+  .create-faculty-form, .faculty-detail-panel, .class-timetable-panel { padding: 22px; }
+}
 @media (max-width: 650px) { .app-shell { width: min(100% - 28px, 1120px); padding-top: 28px; }.hero-strip { margin-top: 38px; }.section-heading { align-items: stretch; flex-direction: column; }.search-box { width: 100%; }.department-filter, .schedule-filter { grid-template-columns: 1fr; display: grid; }.department-box { width: 100%; }.schedule-selection { margin: 0; }.class-timetable-heading { align-items: stretch; flex-direction: column; }.student-content { grid-template-columns: 1fr; }.form-row { grid-template-columns: 1fr; gap: 0; }.status-form { padding: 20px; } }
+
+/* The selected mode lets users preview the same responsive layout on any screen. */
+.app-shell--mobile { width: min(100% - 28px, 520px) !important; }
+.app-shell--mobile .site-header { flex-wrap: wrap; }
+.app-shell--mobile .page-nav { flex-wrap: wrap; gap: 14px; }
+.app-shell--mobile .section-heading, .app-shell--mobile .class-timetable-heading { align-items: stretch; flex-direction: column; }
+.app-shell--mobile .student-summary { justify-content: flex-start; flex-wrap: wrap; }
+.app-shell--mobile .student-content, .app-shell--mobile .faculty-search-controls, .app-shell--mobile .form-row, .app-shell--mobile .schedule-filter { grid-template-columns: 1fr !important; }
+.app-shell--mobile .faculty-search-controls .faculty-directory-search, .app-shell--mobile .schedule-selection { grid-column: auto; }
+.app-shell--mobile .form-row { gap: 0; }
+.app-shell--tablet { width: min(100% - 32px, 900px) !important; }
+.app-shell--tablet .student-content { grid-template-columns: 1fr; }
+.app-shell--tablet .faculty-search-controls { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.app-shell--tablet .faculty-search-controls .faculty-directory-search { grid-column: 1 / -1; }
+.app-shell--tablet .class-timetable-heading, .app-shell--tablet .section-heading { align-items: flex-start; flex-direction: column; }
+.app-shell--tablet .schedule-filter { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.app-shell--tablet .schedule-selection { grid-column: 1 / -1; }
+
+/* Explicit mode layouts override the physical browser width, so users can preview each mode. */
+.app-shell--laptop { width: min(1120px, calc(100% - 40px)) !important; }
+.app-shell--laptop .section-heading, .app-shell--laptop .class-timetable-heading { align-items: end; flex-direction: row; }
+.app-shell--laptop .student-content { grid-template-columns: minmax(0, 1.6fr) minmax(260px, .8fr); }
+.app-shell--laptop .faculty-search-controls { grid-template-columns: minmax(160px, 1fr) minmax(200px, 1.2fr) minmax(180px, 1fr) minmax(250px, 1.8fr); }
+.app-shell--laptop .faculty-search-controls .faculty-directory-search { grid-column: auto; }
+.app-shell--laptop .schedule-filter { grid-template-columns: minmax(180px, 240px) minmax(220px, 280px) 1fr; }
+.app-shell--laptop .schedule-selection { grid-column: auto; }
+.app-shell--laptop .form-row { grid-template-columns: 1fr 1fr; }
+.app-shell--laptop .form-footer { flex-direction: row; align-items: center; }
+.app-shell--laptop .faculty-grid { grid-template-columns: repeat(auto-fill, minmax(245px, 1fr)); }
+
+.app-shell--tablet .hero-strip { flex-wrap: wrap; }
+.app-shell--tablet .faculty-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.app-shell--tablet .form-footer { flex-wrap: wrap; }
+.app-shell--tablet .create-faculty-form, .app-shell--tablet .status-form, .app-shell--tablet .faculty-detail-panel, .app-shell--tablet .class-timetable-panel { padding: 22px; }
+
+.app-shell--mobile .app-shell--mobile { width: 100%; }
+.app-shell--mobile .site-header { gap: 10px; }
+.app-shell--mobile .site-header > div:nth-child(2) { min-width: 0; }
+.app-shell--mobile .site-header h1 { font-size: 1.25rem; }
+.app-shell--mobile .device-mode { order: 3; margin-left: auto; }
+.app-shell--mobile .hero-strip { align-items: flex-start; flex-wrap: wrap; margin-top: 32px; }
+.app-shell--mobile .hero-count { width: 100%; margin-left: 0; }
+.app-shell--mobile .auth-toggle { flex-direction: column; }
+.app-shell--mobile .login-panel, .app-shell--mobile .create-faculty-form, .app-shell--mobile .status-form, .app-shell--mobile .faculty-detail-panel, .app-shell--mobile .class-timetable-panel { padding: 18px; }
+.app-shell--mobile .form-footer { align-items: stretch; flex-direction: column; gap: 10px; }
+.app-shell--mobile .form-footer button, .app-shell--mobile .create-faculty-form > button { width: 100%; }
+.app-shell--mobile .faculty-directory-row, .app-shell--mobile .faculty-period-row { align-items: stretch; flex-direction: column; gap: 8px; }
+.app-shell--mobile .faculty-directory-row strong:last-child { text-align: left; }
+.app-shell--mobile .faculty-period-actions { justify-content: flex-start; }
+.app-shell--mobile .detail-row { align-items: flex-start; flex-direction: column; }
+.app-shell--mobile .detail-row strong { text-align: left; }
+.app-shell--mobile .timetable-list li { grid-template-columns: 1fr; }
+.app-shell--mobile .faculty-grid { grid-template-columns: 1fr; }
+.app-shell--mobile .class-timetable-table { min-width: 760px; }

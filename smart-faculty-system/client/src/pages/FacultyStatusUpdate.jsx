@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react'
 import {
   createFaculty,
+  deleteFaculty,
   clearMyAvailability,
   updateFacultyLocation,
   updateFacultyReason,
@@ -66,8 +67,10 @@ function semesterFromSection(section) {
   return match ? Number(match[1]) : null
 }
 
-export default function FacultyStatusUpdate({ faculty, facultyUser, adminUser, onFacultyUpdated, onFacultyCreated, onTimetableImported }) {
+export default function FacultyStatusUpdate({ faculty, facultyUser, adminUser, onFacultyUpdated, onFacultyCreated, onFacultyDeleted, onTimetableImported }) {
   const [selectedId, setSelectedId] = useState('')
+  const [deleteFacultyId, setDeleteFacultyId] = useState('')
+  const [deleteFacultyPromptOpen, setDeleteFacultyPromptOpen] = useState(false)
   const [status, setStatus] = useState('Available')
   const [availabilityDate, setAvailabilityDate] = useState(() => new Date().toISOString().split('T')[0])
   const [availabilityStartTime, setAvailabilityStartTime] = useState('09:30')
@@ -79,6 +82,7 @@ export default function FacultyStatusUpdate({ faculty, facultyUser, adminUser, o
   const [message, setMessage] = useState('')
   const [newFaculty, setNewFaculty] = useState({
     facultyId: '',
+    password: '',
     name: '',
     phone: '',
     designation: 'Assistant Professor',
@@ -281,12 +285,52 @@ export default function FacultyStatusUpdate({ faculty, facultyUser, adminUser, o
     try {
       const createdFaculty = await createFaculty(newFaculty, adminUser.token)
       onFacultyCreated(createdFaculty)
-      setNewFaculty({ facultyId: '', name: '', phone: '', designation: 'Assistant Professor', department: 'CSE' })
+      setNewFaculty({ facultyId: '', password: '', name: '', phone: '', designation: 'Assistant Professor', department: 'CSE' })
       setMessage('New faculty member added.')
     } catch (error) {
       setMessage(error.message)
     } finally {
       setCreating(false)
+    }
+  }
+
+  async function handleDeleteFaculty() {
+    if (!adminUser || !selectedFaculty) return
+    if (!window.confirm(`Delete ${selectedFaculty.name} and all of their timetable periods?`)) return
+    setSaving(true)
+    setMessage('')
+    try {
+      await deleteFaculty(selectedFaculty._id, adminUser.token)
+      onFacultyDeleted(selectedFaculty._id)
+      setSelectedId('')
+      setMessage(`${selectedFaculty.name} was deleted.`)
+    } catch (error) {
+      setMessage(error.message)
+    } finally {
+      setSaving(false)
+    }
+  }
+
+  async function handleDeleteFacultyById() {
+    const facultyId = deleteFacultyId.trim().toUpperCase()
+    const member = faculty.find((item) => item.facultyId.toUpperCase() === facultyId)
+    if (!member) {
+      setMessage(`No faculty member found with Faculty ID ${facultyId || '(empty)'}.`)
+      return
+    }
+    if (!window.confirm(`Delete ${member.name} (${member.facultyId}) and all of their timetable periods?`)) return
+    setSaving(true)
+    setMessage('')
+    try {
+      await deleteFaculty(member._id, adminUser.token)
+      onFacultyDeleted(member._id)
+      setDeleteFacultyId('')
+      if (selectedId === member._id) setSelectedId('')
+      setMessage(`${member.facultyId} was deleted.`)
+    } catch (error) {
+      setMessage(error.message)
+    } finally {
+      setSaving(false)
     }
   }
 
@@ -445,7 +489,7 @@ export default function FacultyStatusUpdate({ faculty, facultyUser, adminUser, o
             >
               {faculty
                 .filter((member) => !isFacultyOnlyUser || member.facultyId === facultyUser?.facultyId || member._id === facultyUser?._id)
-                .map((member) => <option key={member._id} value={member._id}>{member.name}</option>)}
+                .map((member) => <option key={member._id} value={member._id}>{member.facultyId} · {member.name}</option>)}
             </select>
           </label>
           <div className="form-row">
@@ -475,6 +519,7 @@ export default function FacultyStatusUpdate({ faculty, facultyUser, adminUser, o
           </label>
           <div className="form-footer">
             <button type="submit" disabled={saving || !availabilityEditable}>{saving ? 'Saving...' : 'Save update'}</button>
+            {adminUser && <button type="button" className="danger-action" disabled={saving} onClick={() => setDeleteFacultyPromptOpen(true)}>Delete faculty</button>}
             <button
               type="button"
               className="secondary-action"
@@ -492,6 +537,16 @@ export default function FacultyStatusUpdate({ faculty, facultyUser, adminUser, o
             )}
             {message && <span className={message.includes('updated') || message.includes('deleted') ? 'success-message' : 'message--error'}>{message}</span>}
           </div>
+          {adminUser && deleteFacultyPromptOpen && (
+            <div className="form-row faculty-delete-confirmation">
+              <label>
+                Enter Faculty ID to delete
+                <input value={deleteFacultyId} onChange={(event) => setDeleteFacultyId(event.target.value)} placeholder="FAC-CSE-090" autoFocus />
+              </label>
+              <button type="button" className="danger-action" disabled={saving || !deleteFacultyId.trim()} onClick={async () => { await handleDeleteFacultyById(); setDeleteFacultyPromptOpen(false) }}>Delete faculty</button>
+              <button type="button" className="secondary-action" disabled={saving} onClick={() => { setDeleteFacultyPromptOpen(false); setDeleteFacultyId('') }}>Cancel</button>
+            </div>
+          )}
         </form>
       )}
 
@@ -646,6 +701,10 @@ export default function FacultyStatusUpdate({ faculty, facultyUser, adminUser, o
             </label>
           </div>
           <div className="form-row">
+            <label>
+              Login password
+              <input type="password" value={newFaculty.password} onChange={(event) => setNewFaculty({ ...newFaculty, password: event.target.value })} placeholder="Minimum 4 characters" minLength="4" required />
+            </label>
             <label>
               Phone number
               <input value={newFaculty.phone} onChange={(event) => setNewFaculty({ ...newFaculty, phone: event.target.value })} placeholder="9876543220" required />

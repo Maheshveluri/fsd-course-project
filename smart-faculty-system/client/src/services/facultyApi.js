@@ -156,6 +156,13 @@ export function createFaculty(faculty, token) {
   })
 }
 
+export function deleteFaculty(id, token) {
+  return request(`/api/faculty/${id}`, {
+    method: 'DELETE',
+    headers: { Authorization: `Bearer ${token}` }
+  })
+}
+
 export function updateFacultyStatus(id, currentStatus, availabilityDate, availabilityStartTime, availabilityEndTime, reason, token) {
   return request(`/api/faculty/${id}/status`, {
     method: 'PUT',
