@@ -119,6 +119,11 @@ export async function registerAdmin(request, response) {
       return response.status(400).json({ message: 'Password must be at least 4 characters long' })
     }
 
+    const adminCount = await Admin.countDocuments()
+    if (adminCount >= 2) {
+      return response.status(403).json({ message: 'Only two admin accounts are allowed.' })
+    }
+
     const existingAdmin = await Admin.findOne({ username: normalizedUsername })
     if (existingAdmin) {
       return response.status(409).json({ message: 'Admin already exists' })
@@ -138,6 +143,11 @@ export async function registerAdmin(request, response) {
   } catch (error) {
     return handleControllerError(error, response)
   }
+}
+
+export async function getAdminRegistrationStatus(request, response) {
+  const count = await Admin.countDocuments()
+  return response.json({ canRegister: count < 2, remaining: Math.max(0, 2 - count) })
 }
 
 export async function loginAdmin(request, response) {
@@ -200,9 +210,18 @@ export async function getFacultyById(request, response) {
 
 export async function createFaculty(request, response) {
   try {
+    const { facultyId, password, name, phone, designation, department } = request.body || {}
+    if (!String(facultyId || '').trim() || !String(password || '').trim()) {
+      return response.status(400).json({ message: 'Admin must provide a faculty ID and password.' })
+    }
     const faculty = await Faculty.create({
-      ...request.body,
-      facultyCode: getBranchCode(request.body.currentDepartment || request.body.department)
+      facultyId: String(facultyId).trim().toUpperCase(),
+      password: String(password).trim(),
+      name,
+      phone,
+      designation,
+      department,
+      facultyCode: getBranchCode(request.body.currentDepartment || department)
     })
     response.status(201).json(faculty)
   } catch (error) {

@@ -86,7 +86,7 @@ export function parseRollNo(rollNo) {
   if (!rollNo) return null
 
   const normalized = String(rollNo).trim().toUpperCase()
-  const match = normalized.match(/^([A-Z])(\d{2})(CS)(\d{3})$/)
+  const match = normalized.match(/^([A-Z])(\d{2})(CSM|CS)(\d{3})$/)
 
   if (!match) return null
 
@@ -105,7 +105,7 @@ studentSchema.pre('validate', function validateStudent(next) {
   const parsed = parseRollNo(this.rollNo)
 
   if (!parsed) {
-    next(new Error('Roll number must be in format B24CS269'))
+    next(new Error('Roll number must be in format B24CS269 or B24CSM269'))
     return
   }
 

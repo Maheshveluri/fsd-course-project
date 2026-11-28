@@ -10,13 +10,13 @@ export default function StudentLogin({ onLogin }) {
   const [currentSemester, setCurrentSemester] = useState('')
   const [section, setSection] = useState('')
   const [firstYearSections, setFirstYearSections] = useState([])
-
   useEffect(() => {
     getAcademicSettings().then((settings) => setFirstYearSections(settings.firstYearSections || [])).catch(() => setFirstYearSections([]))
   }, [])
   const [forgot, setForgot] = useState(false)
   const [error, setError] = useState('')
   const [loading, setLoading] = useState(false)
+  const departments = ['CSE', 'CSM', 'CSD', 'ECE', 'EEE', 'ME', 'CE', 'IT']
 
   function normalizeRollNo(value) {
     return value.trim().toUpperCase()
@@ -25,8 +25,8 @@ export default function StudentLogin({ onLogin }) {
   function handleRollNoChange(value) {
     const normalized = normalizeRollNo(value)
     setRollNo(normalized)
-    const match = normalized.match(/^([A-Z])\d{2}(CS)\d{3}$/)
-    setDepartment(match ? 'CSE' : '')
+    const match = normalized.match(/^([A-Z])\d{2}(CSM|CS)\d{3}$/)
+    setDepartment(match ? (match[2] === 'CS' ? 'CSE' : match[2]) : '')
   }
 
   async function handleSubmit(event) {
@@ -34,13 +34,14 @@ export default function StudentLogin({ onLogin }) {
 
     const cleanedRollNo = normalizeRollNo(rollNo)
 
-    if (!/^([A-Z])(\d{2})(CS)(\d{3})$/.test(cleanedRollNo)) {
-      setError('Roll number must be in format B24CS269')
+    if (!/^([A-Z])(\d{2})(CSM|CS)(\d{3})$/.test(cleanedRollNo)) {
+      setError('Roll number must be in format B24CS269 or B24CSM269')
       return
     }
 
     if (mode === 'register') {
-      const rollDepartment = cleanedRollNo.match(/^([A-Z])\d{2}(CS)\d{3}$/) ? 'CSE' : ''
+      const rollMatch = cleanedRollNo.match(/^([A-Z])\d{2}(CSM|CS)\d{3}$/)
+      const rollDepartment = rollMatch ? (rollMatch[2] === 'CS' ? 'CSE' : rollMatch[2]) : ''
       const selectedSemester = Number(currentSemester)
       if (!selectedSemester || !new RegExp(`^${selectedSemester}${rollDepartment}\\d+$`).test(section.toUpperCase())) {
         setError(`Section must match the selected semester, for example ${selectedSemester || '5'}${rollDepartment || 'CSE'}1`)
@@ -103,12 +104,8 @@ export default function StudentLogin({ onLogin }) {
         <p className="section-description">{forgot ? 'We will email a reset link to the address registered with this roll number.' : 'Use your roll number and password to access faculty details.'}</p>
 
         {!forgot && <div className="auth-toggle">
-          <button type="button" className={mode === 'login' ? 'toggle-button toggle-button--active' : 'toggle-button'} onClick={() => setMode('login')}>
-            Login
-          </button>
-          <button type="button" className={mode === 'register' ? 'toggle-button toggle-button--active' : 'toggle-button'} onClick={() => setMode('register')}>
-            Register
-          </button>
+          <button type="button" className={mode === 'login' ? 'toggle-button toggle-button--active' : 'toggle-button'} onClick={() => setMode('login')}>Login</button>
+          <button type="button" className={mode === 'register' ? 'toggle-button toggle-button--active' : 'toggle-button'} onClick={() => setMode('register')}>Register</button>
         </div>}
 
         <form className="login-form" onSubmit={forgot ? handleForgot : handleSubmit}>
@@ -127,7 +124,10 @@ export default function StudentLogin({ onLogin }) {
             </label>
             <label>
               Branch
-              <input value={department} readOnly placeholder="Enter roll number first" required />
+              <select value={department} onChange={(event) => setDepartment(event.target.value)} required>
+                <option value="">Select branch</option>
+                {departments.map((option) => <option key={option} value={option}>{option}</option>)}
+              </select>
             </label>
             <label>
               Section
@@ -142,7 +142,7 @@ export default function StudentLogin({ onLogin }) {
             <input
               value={rollNo}
               onChange={(event) => handleRollNoChange(event.target.value)}
-              placeholder="B24CSE269"
+              placeholder="B24CS269 or B24CSM269"
               autoCapitalize="characters"
             />
           </label>

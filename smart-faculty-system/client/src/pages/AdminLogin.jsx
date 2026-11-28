@@ -1,5 +1,5 @@
-import { useState } from 'react'
-import { loginAdmin, registerAdmin } from '../services/facultyApi.js'
+import { useEffect, useState } from 'react'
+import { getAdminRegistrationStatus, loginAdmin, registerAdmin } from '../services/facultyApi.js'
 
 export default function AdminLogin({ onLogin }) {
   const [mode, setMode] = useState('login')
@@ -7,6 +7,11 @@ export default function AdminLogin({ onLogin }) {
   const [password, setPassword] = useState('')
   const [loading, setLoading] = useState(false)
   const [error, setError] = useState('')
+  const [canRegister, setCanRegister] = useState(false)
+
+  useEffect(() => {
+    getAdminRegistrationStatus().then((status) => setCanRegister(status.canRegister)).catch(() => setCanRegister(false))
+  }, [])
 
   async function handleSubmit(event) {
     event.preventDefault()
@@ -25,6 +30,10 @@ export default function AdminLogin({ onLogin }) {
     setError('')
 
     try {
+      if (mode === 'register' && !canRegister) {
+        setError('The two admin accounts have already been registered. Please login.')
+        return
+      }
       const request = mode === 'register' ? registerAdmin : loginAdmin
       const response = await request({ username: username.trim(), password: password.trim() })
       onLogin(response)
@@ -40,9 +49,9 @@ export default function AdminLogin({ onLogin }) {
       <div className="login-panel">
         <p className="eyebrow">Administrator access</p>
         <h2>{mode === 'login' ? 'Admin login' : 'Create admin account'}</h2>
-        <p className="section-description">Create your admin username and password, then login to add faculty members.</p>
+        <p className="section-description">Create one of the two allowed admin accounts, then login to add faculty members.</p>
 
-        <div className="toggle-group" aria-label="Admin authentication mode">
+        {canRegister && <div className="toggle-group" aria-label="Admin authentication mode">
           <button
             type="button"
             className={mode === 'login' ? 'toggle-button toggle-button--active' : 'toggle-button'}
@@ -57,7 +66,7 @@ export default function AdminLogin({ onLogin }) {
           >
             Register
           </button>
-        </div>
+        </div>}
 
         <form className="login-form" onSubmit={handleSubmit}>
           <label>

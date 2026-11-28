@@ -10,9 +10,9 @@ import {
   getTimetableImportHistory,
   importTimetable,
   loginAdmin,
+  getAdminRegistrationStatus,
   loginFaculty,
   registerAdmin,
-  registerFaculty,
   updateLocation,
   updateMyTimetable,
   updateReason,
@@ -45,11 +45,11 @@ router.post('/timetable/import', requireAdmin, importTimetable)
 router.put('/me/timetable', requireFaculty, updateMyTimetable)
 router.delete('/me/availability', requireFaculty, clearMyAvailability)
 router.get('/:id', getFacultyById)
-router.post('/register', registerFaculty)
 router.post('/login', loginFaculty)
 router.post('/forgot-password', requestPasswordReset)
 router.post('/reset-password', resetPassword)
 router.post('/admin/register', registerAdmin)
+router.get('/admin/registration-status', getAdminRegistrationStatus)
 router.post('/admin/login', loginAdmin)
 router.post('/', requireAdmin, createFaculty)
 router.delete('/:id', requireAdmin, deleteFaculty)

@@ -112,6 +112,8 @@ export default function StudentFacultySearch({ faculty, loading, error, student,
   const [selectedTimetableEntries, setSelectedTimetableEntries] = useState([])
   const [timetableLoading, setTimetableLoading] = useState(false)
   const [timetableError, setTimetableError] = useState('')
+  const [showTimetable, setShowTimetable] = useState(false)
+  const [selectedTimetableDay, setSelectedTimetableDay] = useState(() => new Date().toLocaleDateString('en-US', { weekday: 'long' }))
   const selectedSection = sectionForSemester(student.section, selectedSemesterNumber)
 
   useEffect(() => {
@@ -264,6 +266,11 @@ export default function StudentFacultySearch({ faculty, loading, error, student,
   const classDays = activeClass.startsWith('III|3CSE') || activeClass.startsWith('V|5CSE')
     ? ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday']
     : ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday']
+
+  useEffect(() => {
+    if (!classDays.includes(selectedTimetableDay)) setSelectedTimetableDay(classDays[0])
+  }, [classDays, selectedTimetableDay])
+
   const classSchedule = useMemo(() => {
     if (!activeClass) return []
     const [semester, section] = activeClass.split('|')
@@ -327,8 +334,11 @@ export default function StudentFacultySearch({ faculty, loading, error, student,
     return mergedEntries
   }, [activeClass, faculty, selectedTimetableEntries])
 
-  const classTimes = useMemo(() => [...new Set(classSchedule.map((slot) => slot.slot).filter(Boolean))]
-    .sort((first, second) => getSlotStartMinutes(first) - getSlotStartMinutes(second) || getSlotEndMinutes(first) - getSlotEndMinutes(second)), [classSchedule])
+  const classTimes = useMemo(() => [...new Set(classSchedule
+    .filter((slot) => slot.day === selectedTimetableDay)
+    .map((slot) => slot.slot)
+    .filter(Boolean))]
+    .sort((first, second) => getSlotStartMinutes(first) - getSlotStartMinutes(second) || getSlotEndMinutes(first) - getSlotEndMinutes(second)), [classSchedule, selectedTimetableDay])
 
 
   return (
@@ -346,7 +356,18 @@ export default function StudentFacultySearch({ faculty, loading, error, student,
         </div>
       </div>
 
-      <section className="class-timetable-panel">
+      <button
+        type="button"
+        className={showTimetable ? 'student-timetable-bar student-timetable-bar--open' : 'student-timetable-bar'}
+        aria-expanded={showTimetable}
+        onClick={() => setShowTimetable((current) => !current)}
+      >
+        <span className="student-timetable-bar__label">Timetable</span>
+        <span className="student-timetable-bar__hint">Select a day to view its periods</span>
+        <span className="student-timetable-bar__icon" aria-hidden="true">{showTimetable ? '−' : '+'}</span>
+      </button>
+
+      {showTimetable && <section className="class-timetable-panel">
         <div className="class-timetable-heading">
           <div>
             <p className="eyebrow">New view</p>
@@ -391,43 +412,47 @@ export default function StudentFacultySearch({ faculty, loading, error, student,
         {!student.section && <p className="message message--error">Your section has not been assigned yet. You can still browse available cohort sections.</p>}
         {timetableLoading ? <p className="message">Loading timetable...</p> : timetableError ? <p className="message message--error">{timetableError}</p> : classSchedule.length > 0 ? (
           <>
-          <div className="class-timetable-scroll">
-            <table className="class-timetable-table">
-              <thead>
-                <tr>
-                  <th>Day</th>
-                  {classTimes.map((time) => <th key={time} style={{ width: getSlotWidth(time), minWidth: getSlotWidth(time) }}>{time}</th>)}
-                </tr>
-              </thead>
-              <tbody>
-                {classDays.map((day) => (
-                  <tr key={day}>
-                    <th>{day}</th>
-                    {classTimes.map((time) => {
-                      const entries = classSchedule.filter((slot) => slot.day === day && slot.slot === time)
-                      return (
-                        <td key={`${time}-${day}`} style={{ width: getSlotWidth(time), minWidth: getSlotWidth(time) }}>
-                          {entries.map((slot, index) => (
-                            <div className="class-timetable-cell" key={`${slot.facultyId}-${index}`}>
-                              <strong>{slot.subject}{slot.subjectCode ? ` (${slot.subjectCode})` : ''}</strong>
-                              <span>{slot.facultyName}</span>
-                              <small>{slot.slot}</small>
-                              <small>Section: {slot.section} | Teaching block: {slot.block || 'Not specified'}{slot.room ? ` | Room: ${slot.room}` : ''}</small>
-                            </div>
-                          ))}
-                        </td>
-                      )
-                    })}
-                  </tr>
-                ))}
-              </tbody>
-            </table>
+          <div className="timetable-display">
+            <nav className="timetable-day-nav" aria-label="Timetable day navigation">
+              {classDays.map((day) => (
+                <button
+                  type="button"
+                  className={selectedTimetableDay === day ? 'timetable-day-nav__button timetable-day-nav__button--active' : 'timetable-day-nav__button'}
+                  aria-pressed={selectedTimetableDay === day}
+                  aria-label={`Show ${day} timetable`}
+                  key={day}
+                  onClick={() => setSelectedTimetableDay(day)}
+                >
+                  {day.slice(0, 3)}
+                </button>
+              ))}
+            </nav>
+            <div className="class-timetable-mobile-view">
+              <h4>{selectedTimetableDay} periods</h4>
+              <div className="class-timetable-mobile-list">
+                {classTimes.map((time) => {
+                  const entries = classSchedule.filter((slot) => slot.day === selectedTimetableDay && slot.slot === time)
+                  return (
+                    <article className="class-timetable-mobile-slot" key={`${selectedTimetableDay}-${time}`}>
+                      <time>{time}</time>
+                      {entries.length > 0 ? entries.map((slot, index) => (
+                        <div className="class-timetable-cell" key={`${slot.facultyId}-${index}`}>
+                          <strong>{slot.subject}{slot.subjectCode ? ` (${slot.subjectCode})` : ''}</strong>
+                          <span>{slot.facultyName}</span>
+                          <small>Section: {slot.section} | Block: {slot.block || 'Not specified'}{slot.room ? ` | Room: ${slot.room}` : ''}</small>
+                        </div>
+                      )) : <span className="class-timetable-mobile-slot__empty">Free period</span>}
+                    </article>
+                  )
+                })}
+              </div>
+            </div>
           </div>
           </>
         ) : (
           <p className="message">No class timetable is available yet.</p>
         )}
-      </section>
+      </section>}
 
       <div className="schedule-filter">
         <label className="search-box">

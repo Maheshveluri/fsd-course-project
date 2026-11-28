@@ -20,7 +20,7 @@ export async function registerStudent(request, response) {
     const parsed = parseRollNo(rollNo)
 
     if (!parsed) {
-      return response.status(400).json({ message: 'Roll number must be in format B24CS269' })
+      return response.status(400).json({ message: 'Roll number must be in format B24CS269 or B24CSM269' })
     }
 
     if (!password || String(password).trim().length < 4) {
@@ -101,7 +101,7 @@ export async function loginStudent(request, response) {
     const parsed = parseRollNo(rollNo)
 
     if (!parsed) {
-      return response.status(400).json({ message: 'Roll number must be in format B24CS269' })
+      return response.status(400).json({ message: 'Roll number must be in format B24CS269 or B24CSM269' })
     }
 
     if (!password || String(password).trim().length < 4) {

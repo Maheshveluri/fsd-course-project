@@ -279,11 +279,21 @@ export default function FacultyStatusUpdate({ faculty, facultyUser, adminUser, o
 
   async function handleCreateFaculty(event) {
     event.preventDefault()
+    const facultyId = newFaculty.facultyId.trim().toUpperCase()
+    const password = newFaculty.password.trim()
+    if (!facultyId) {
+      setMessage('Admin must enter a faculty ID.')
+      return
+    }
+    if (password.length < 4) {
+      setMessage('Admin must enter a password of at least 4 characters.')
+      return
+    }
     setCreating(true)
     setMessage('')
 
     try {
-      const createdFaculty = await createFaculty(newFaculty, adminUser.token)
+      const createdFaculty = await createFaculty({ ...newFaculty, facultyId, password }, adminUser.token)
       onFacultyCreated(createdFaculty)
       setNewFaculty({ facultyId: '', password: '', name: '', phone: '', designation: 'Assistant Professor', department: 'CSE' })
       setMessage('New faculty member added.')
@@ -690,20 +700,20 @@ export default function FacultyStatusUpdate({ faculty, facultyUser, adminUser, o
         <form className="create-faculty-form" onSubmit={handleCreateFaculty}>
           <p className="eyebrow">Admin</p>
           <h3>Add faculty member</h3>
-          <div className="form-row">
+          <div className="admin-credential-fields">
             <label>
-              Faculty ID
-              <input value={newFaculty.facultyId} onChange={(event) => setNewFaculty({ ...newFaculty, facultyId: event.target.value })} placeholder="FAC-CSE-011" required />
+              Admin-assigned Faculty ID
+              <input type="text" name="facultyId" autoComplete="off" value={newFaculty.facultyId} onChange={(event) => setNewFaculty((current) => ({ ...current, facultyId: event.target.value.toUpperCase() }))} placeholder="Enter unique Faculty ID" required />
             </label>
             <label>
-              Full name
-              <input value={newFaculty.name} onChange={(event) => setNewFaculty({ ...newFaculty, name: event.target.value })} placeholder="Faculty name" required />
+              Admin-assigned login password
+              <input type="password" name="facultyPassword" autoComplete="new-password" value={newFaculty.password} onChange={(event) => setNewFaculty((current) => ({ ...current, password: event.target.value }))} placeholder="Enter password for this faculty" minLength="4" required />
             </label>
           </div>
           <div className="form-row">
             <label>
-              Login password
-              <input type="password" value={newFaculty.password} onChange={(event) => setNewFaculty({ ...newFaculty, password: event.target.value })} placeholder="Minimum 4 characters" minLength="4" required />
+              Full name
+              <input value={newFaculty.name} onChange={(event) => setNewFaculty({ ...newFaculty, name: event.target.value })} placeholder="Faculty name" required />
             </label>
             <label>
               Phone number
